@@ -1022,7 +1022,8 @@ def notes(
         if build and build["audit"]:
             audit = build["audit"]
             lines.append(
-                f"- Brightway database of the {name} release: `{build['database']}`, "
+                f"- Brightway database of {'the patched copy' if name == 'patched' else 'the provider release'}: "
+                f"`{build['database']}`, "
                 f"{audit['datasets']:,} datasets, audit {audit['status']} with "
                 f"{len(audit['findings'])} finding(s)"
             )
