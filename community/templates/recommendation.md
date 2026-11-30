@@ -6,7 +6,7 @@ Status: draft; not sent.
 - Accepted contribution, baseline release and implementation pin:
 - Evidence, application results and comparison:
 - Observation and agreed recommendation:
-- Source-data issue, methodological improvement or importer issue:
+- Source-data issue, methodological proposal or importer issue:
 - Dissent, limits and applicability:
 - Requested action and proposed verification:
 - Actual delivery link/date (after sending):
