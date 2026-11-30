@@ -4,7 +4,7 @@ Every change that is proposed here is applied to a copy of BAFU's release, check
 
 <!-- generated: verified-build-summary -->
 
-## Inventory quality
+## Inventory checks
 
 <!-- generated: inventory-quality-summary -->
 

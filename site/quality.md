@@ -1,5 +1,5 @@
-# Inventory quality
+# Inventory checks
 
-Each dataset is assessed using the BAFU–AGRIBALYSE inventory grading method, adapted to the ecoSpold files in this build.
+The checks follow the method that the Sentier dataset workspaces share, adapted to the ecoSpold files in this build.
 
 <!-- generated: inventory-quality -->

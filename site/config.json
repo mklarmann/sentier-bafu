@@ -41,7 +41,7 @@
     "comparison": "Comparison",
     "on_home": false,
     "order": ["quality.html", "before-after.html", "about/checks.html"],
-    "pages": {"quality.html": "Inventory quality", "about/checks.html": "Build checks"}
+    "pages": {"quality.html": "Inventory checks", "about/checks.html": "Build checks"}
   },
   "download": {
     "title": "Before you download: BAFU's Terms of Use",
@@ -141,7 +141,7 @@
     {"title": "BAFU inventory", "source": "site/inventory.md", "page": "inventory.html", "description": "BAFU inventory releases and datasets cited in cases."},
     {"title": "Sources", "source": "site/sources.md", "page": "sources.html", "description": "Public inputs and the cases that cite them."},
     {"title": "Cases", "source": "site/cases.md", "page": "cases.html", "description": "Filter the cases, review their evidence and follow each correction into the build."},
-    {"title": "Inventory quality", "source": "site/quality.md", "page": "quality.html", "description": "Measured quality of the inventories in the patched build."},
+    {"title": "Inventory checks", "source": "site/quality.md", "page": "quality.html", "description": "Five formal checks of the inventories in the patched build. They are this workspace's checks, not BAFU's assessment."},
     {
       "title": "Findings",
       "source": "site/findings.md",
