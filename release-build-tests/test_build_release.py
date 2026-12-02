@@ -95,28 +95,59 @@ class OlderPython(unittest.TestCase):
 
 
 class Plan(unittest.TestCase):
-    def test_a_build_takes_the_countries_factors_unless_it_is_told_not_to(self):
-        """A flow that names a country takes that country's factor. For land use that is
-        further from BAFU's published results, so the build has the installer's switch."""
-        self.assertTrue(build_release.plan(options())["located"])
-        self.assertTrue(build_release.plan(options(skip_located=False))["located"])
+    def test_a_build_takes_the_countries_factors_in_water_use_unless_it_is_told_otherwise(self):
+        """A flow that names a country takes that country's factor in water use. In land use
+        that is further from BAFU's published results, and the reading is to be settled with
+        BAFU first: every method is a switch, and so is none."""
+        for given in (options(), options(skip_located=False, located_in_every_method=False)):
+            paths = build_release.plan(given)
+            self.assertEqual((paths["located"], paths["located_everywhere"]), (True, False))
+            self.assertEqual(build_release.located_options(paths), [])
+            self.assertEqual(paths["label"], "patched copy (community patches applied)")
         for no_patches, said in (
             (False, "patched copy (community patches applied), the world's factors"),
             (True, "provider release, the world's factors"),
         ):
             paths = build_release.plan(options(no_patches=no_patches, skip_located=True))
-            self.assertFalse(paths["located"])
+            self.assertEqual((paths["located"], paths["located_everywhere"]), (False, False))
+            self.assertEqual(build_release.located_options(paths), ["--skip-located"])
             self.assertEqual(paths["label"], said)
+        paths = build_release.plan(options(no_patches=True, located_in_every_method=True))
+        self.assertEqual((paths["located"], paths["located_everywhere"]), (True, True))
+        self.assertEqual(build_release.located_options(paths), ["--located-in-every-method"])
+        self.assertEqual(paths["label"], "provider release, the countries' factors in every method")
+        with self.assertRaises(build_release.BuildError):
+            build_release.plan(options(skip_located=True, located_in_every_method=True))
+
         parser = build_release.arguments()
-        build = parser.parse_args(["build", "release", "out", "--skip-located"])
-        whole = parser.parse_args(["release", "release", "out", "--skip-located"])
-        self.assertTrue(build.skip_located and whole.skip_located)
-        self.assertFalse(parser.parse_args(["release", "release", "out"]).skip_located)
-        # the whole path hands the switch to both builds, and a build to the installer
+        for switch, field in (
+            ("--skip-located", "skip_located"),
+            ("--located-in-every-method", "located_in_every_method"),
+        ):
+            build = parser.parse_args(["build", "release", "out", switch])
+            whole = parser.parse_args(["release", "release", "out", switch])
+            self.assertTrue(getattr(build, field) and getattr(whole, field))
+        whole = parser.parse_args(["release", "release", "out"])
+        self.assertFalse(whole.skip_located or whole.located_in_every_method)
+        for command in ("build", "release"):
+            with (
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                parser.parse_args(
+                    [command, "release", "out", "--skip-located", "--located-in-every-method"]
+                )
+        # the whole path hands the switches to both builds, and a build to the installer,
+        # and the record says which was used
         source = (REPOSITORY / "scripts" / "build_release.py").read_text()
         self.assertIn('options += ["--skip-located"] if args.skip_located else []', source)
-        self.assertEqual(source.count('*([] if paths["located"] else ["--skip-located"]),'), 2)
+        self.assertIn(
+            'options += ["--located-in-every-method"] if args.located_in_every_method else []',
+            source,
+        )
+        self.assertEqual(source.count("*located_options(paths),"), 2)
         self.assertIn('"located": paths["located"],', source)
+        self.assertIn('"located_everywhere": paths["located_everywhere"],', source)
 
     def test_a_patched_build_is_named_as_patched(self):
         paths = build_release.plan(options())

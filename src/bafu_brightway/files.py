@@ -7,8 +7,8 @@ datapackages and a manifest. Three things it does not know are put right afterwa
   and its notice are kept in its place, and the manifest says so;
 * the manifest names the data the export was made from as this repository pins it, or, for
   a data root that was supplied, the files that root holds (`pins.describe_sources`);
-* the manifest carries this package's counts: the flows that name a country, and how the
-  flows were linked.
+* the manifest carries this package's counts: the flows that name a country, in which
+  methods they took the country's factor, and how the flows were linked.
 """
 
 from __future__ import annotations
@@ -71,8 +71,10 @@ def write_files(
             shutil.copyfile(notice, kept / notice.name)
         manifest["bridge_folder"], manifest["bridge_packages"] = None, []
     manifest["linking"] = result.coverage.linking
-    # whether a flow that names a country was given that country's factor
+    # whether a flow that names a country was given that country's factor, and where: in
+    # water use, or in every method that has one (`located_everywhere`)
     manifest["include_located"] = include_located
+    manifest["located_everywhere"] = result.coverage.located_everywhere
     # per data source: the pinned commit where the root holds the pinned files, and otherwise
     # the files it holds, with their SHA-256
     manifest["sources"] = describe_sources(data_root)

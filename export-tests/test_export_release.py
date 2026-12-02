@@ -93,8 +93,12 @@ def test_every_export_reads_back_and_matches_the_database(base):
 def test_a_held_back_format_is_written_read_back_and_set_aside(base):
     manifest, out, _ = base
     assert set(manifest["held_back"]) == set(step.HELD_BACK) == {"openlca", "ilcd"}
+    assert set(step.HELD_BACK_FIX) == set(step.HELD_BACK), "each names its correction"
     for kind, entry in manifest["held_back"].items():
-        assert entry["reason"] == step.HELD_BACK[kind]
+        assert entry["reason"] == step.held_reason(kind, manifest["tools"])
+        writer, change = step.HELD_BACK_FIX[kind]
+        assert entry["reason"].startswith(step.HELD_BACK[kind])
+        assert change in entry["reason"] and f"writer is {writer} " in entry["reason"]
         assert kind not in manifest["files"], "a held-back file is not among the files"
         file = out / step.HELD_FOLDER / entry["name"]
         assert file.is_file() and not (out / entry["name"]).exists()
@@ -125,7 +129,10 @@ def test_a_format_held_back_without_a_reason_left_fails_the_step(tmp_path):
     assert "take it off HELD_BACK" in formats["openlca"]["error"] and checks["openlca"]
     assert files["openlca"].parent == tmp_path, "it stays where it was"
     # ILCD is only counted: it stays held back however clean the count is.
-    assert held == {"ilcd": step.HELD_BACK["ilcd"]}
+    assert held == {"ilcd": step.held_reason("ilcd", {})}
+    assert held["ilcd"] == f"{step.HELD_BACK['ilcd']} The correction is proposed in " + (
+        f"{step.HELD_BACK_FIX['ilcd'][1]}."
+    )
     assert files["ilcd"].parent.name == step.HELD_FOLDER
     # A format that failed before its read-back is a failure, held back or not.
     formats = {"openlca": {"status": "failed", "stage": "write", "error": "no unit"}}

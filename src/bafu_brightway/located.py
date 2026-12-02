@@ -12,6 +12,12 @@ that country. In every method that has the country's factor the target takes it;
 other method it takes the flow's factor without a location, so nothing is lost by the
 country being named.
 
+Which methods' factors of countries are handed to ``locate`` is the build's choice
+(``of_methods``). By default only water use's (``BY_DEFAULT``). For two flows of rail land
+that name Switzerland, land use has a factor of the country, and BAFU's published results
+follow the factor without a location; that reading is to be settled with BAFU first
+(docs/brightway-build.md, "Which methods take a country's factor").
+
 A flow that names no country keeps the factor without a location, whatever the location of
 the dataset it is in. BAFU's exchanges carry no location of their own, and BAFU's published
 results agree with that reading where it can be seen (acidification, terrestrial
@@ -33,6 +39,22 @@ from sentier_brightway.methods import MethodSpec
 Countries = Mapping[str, Mapping[tuple[str, str], float]]
 
 SEPARATOR = "@"
+
+#: the EF 3.1 water use method
+WATER_USE = "ef-3.1:water-use"
+#: method id -> its name in a report: the methods whose factors of single countries a build
+#: uses unless it is told to use every method's (``located_everywhere``)
+BY_DEFAULT: Mapping[str, str] = MappingProxyType({WATER_USE: "water use"})
+
+
+def of_methods(countries: Countries, everywhere: bool = False) -> Countries:
+    """The factors of single countries a build uses: those of the methods of `BY_DEFAULT`,
+    or with `everywhere` those of every method that has any."""
+    if everywhere:
+        return countries
+    return MappingProxyType(
+        {method_id: found for method_id, found in countries.items() if method_id in BY_DEFAULT}
+    )
 
 
 def located_code(code: str, location: str) -> str:

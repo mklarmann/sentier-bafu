@@ -456,12 +456,16 @@ def installed(build: Path):
     method, and the name of every flow a link ends on.
 
     A build made before 15 November 2026 has no record of its options: it was linked through
-    the mapping, and no flow took a country's factor.
+    the mapping, and no flow took a country's factor. A build that records `located` and no
+    `located_everywhere` was made when a flow that names a country took its country's factor
+    in every method that has one; since 2 December 2026 the default is water use only.
     """
     import bafu_brightway
 
     record = read_json(build / "build.json") or {}
     install = record.get("install") or {}
+    located = bool(install.get("located", False))
+    everywhere = bool(install.get("located_everywhere", located))
     database = (record.get("databases") or {}).get("inventory")
     patched = bool(record.get("patched"))
     result = bafu_brightway.assemble(
@@ -469,7 +473,8 @@ def installed(build: Path):
         source=install.get("source") or database or bafu_brightway.DEFAULT_SOURCE,
         flow_links=build / FLOW_LINKS if linking_of(build) == LINKINGS[1] else None,
         flow_terms_of=install.get("flow_terms_of", "bafu-2026" if patched else None),
-        include_located=bool(install.get("located", False)),
+        include_located=located,
+        located_everywhere=everywhere,
     )
     methods = [
         _Factors(method.method_id, tuple((key[1], value) for key, value in method.cfs))

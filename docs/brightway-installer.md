@@ -13,7 +13,7 @@ change to the installer is a pull request there; here the pin moves.
 
 | Module | What it does |
 |---|---|
-| `located.py` | A flow that names a country (`Water, CH`) takes that country's factor, on a flow node of its own. The mapping states the country; the methods hold the factor. |
+| `located.py` | A flow that names a country (`Water, CH`) takes that country's factor, on a flow node of its own: in water use by default, in every method that has one with `--located-in-every-method`. The mapping states the country; the methods hold the factor. |
 | `countries.py` | Reads the factors of single countries from sentier-methods. The installer's reader of the methods leaves them out. |
 | `brightway_flows.py` | The second linking: every elementary flow linked through Brightway Flows, with the links of patch 0010, in place of the mapping. |
 | `pins.py`, `sources.toml` | The data the build is measured on, pinned by commit and SHA-256. The installer has pins of its own, which move with it; the build reads these. Also says, for the record of an export, what a data root holds. |
@@ -36,6 +36,9 @@ uv run --no-sync bafu-brightway files --out FOLDER  # as files
 
 Options beside the installer's own:
 
+- `--located-in-every-method`: a flow that names a country takes its country's factor in
+  every method that has one, not only in water use (docs/brightway-build.md, "Which methods
+  take a country's factor").
 - `--skip-located`: every flow on the factor without a location.
 - `--flow-links FILE`: link through Brightway Flows, with a targets file
   (`scripts/release_build/brightway-flows-targets-bafu-2026-v1.csv`).

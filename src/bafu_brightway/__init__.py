@@ -5,7 +5,8 @@ The installer is sentier-brightway (`sentier_brightway`), pinned by commit in th
 and the EF 3.1 methods into a Brightway project, or as files. This package calls its parts
 and adds two steps of this repository's own:
 
-* a flow that names a country takes that country's factor (`located`);
+* a flow that names a country takes that country's factor: in water use, or with
+  `located_everywhere` in every method that has one (`located`);
 * the elementary flows can be linked through Brightway Flows, with the links of patch 0010,
   in place of the mapping of sentier-mappings (`brightway_flows`).
 
@@ -41,7 +42,7 @@ from sentier_brightway.methods import MethodSpec, load_methods  # noqa: E402
 
 from . import brightway_flows  # noqa: E402
 from .countries import load_factors_of_countries  # noqa: E402
-from .located import Countries, locate  # noqa: E402
+from .located import Countries, locate, of_methods  # noqa: E402
 from .pins import resolve_data_root  # noqa: E402
 from .report import Coverage, render  # noqa: E402
 
@@ -145,15 +146,17 @@ def build(
     include_located: bool = True,
     linking: str = "sentier-mappings",
     link_lines: tuple[str, ...] = (),
+    located_everywhere: bool = False,
 ) -> Installed:
     """The nodes of the three databases and the methods, from the tables: the installer's
     `build()`, after a linked flow that names a country was given the target and the factors
-    of that country (`located.locate`). `include_located=False` leaves every flow on the
-    factor without a location."""
+    of that country (`located.locate`). It takes the country's factor in water use
+    (`located.BY_DEFAULT`), and with `located_everywhere=True` in every method that has one.
+    `include_located=False` leaves every flow on the factor without a location."""
     nodes: Mapping[str, tuple[str, str]] | None = None
     located_by_method: Mapping[str, int] = {}
     if include_located:
-        found = locate(bridge, methods, countries or {})
+        found = locate(bridge, methods, of_methods(countries or {}, located_everywhere))
         bridge, methods, nodes = found.bridge, found.methods, found.nodes
         located_by_method = found.per_method
         ef_flows = _with_flows_of_countries(ef_flows, methods, nodes)
@@ -181,6 +184,7 @@ def build(
         else sum(1 for code in named if bridge[code].target_code not in nodes),
         linking=linking,
         link_lines=tuple(link_lines),
+        located_everywhere=include_located and located_everywhere,
     )
     return Installed(built=built, coverage=cover, links=MappingProxyType(dict(bridge)))
 
@@ -193,6 +197,7 @@ def _assemble_from_root(
     flow_links: Path | str | None = None,
     flow_terms_of: str | None = None,
     include_located: bool = True,
+    located_everywhere: bool = False,
 ) -> Installed:
     """Build from an already resolved data root. With `flow_links` (the targets file of
     patch 0010's links) the flows are linked through Brightway Flows and the mapping folder
@@ -206,7 +211,16 @@ def _assemble_from_root(
     countries = load_factors_of_countries(root)
     if flow_links is None:
         bridge = load_bridge(root, include_nomenclature=include_nomenclature)
-        return build(inventory, ef_flows, source_flows, bridge, methods, countries, include_located)
+        return build(
+            inventory,
+            ef_flows,
+            source_flows,
+            bridge,
+            methods,
+            countries,
+            include_located,
+            located_everywhere=located_everywhere,
+        )
     # the mapping does not link the flows here, and it is still read: it is the one place
     # that states which country a flow names
     stated = load_bridge(root)
@@ -233,6 +247,7 @@ def _assemble_from_root(
         include_located,
         linking=brightway_flows.LINKING,
         link_lines=links.report.lines(),
+        located_everywhere=located_everywhere,
     )
 
 
@@ -244,11 +259,13 @@ def assemble(
     flow_links: Path | str | None = None,
     flow_terms_of: str | None = None,
     include_located: bool = True,
+    located_everywhere: bool = False,
 ) -> Installed:
     """Read the Sentier data (a local root, or the pinned files of this repository) and build
     the node dicts. `source` selects the inventory folder and names the databases after it;
     `flow_links` links the elementary flows through Brightway Flows. A flow that names a
-    country takes that country's factor unless `include_located` is False."""
+    country takes that country's factor in water use, and with `located_everywhere` in every
+    method that has one; with `include_located=False` in none."""
     return _assemble_from_root(
         resolve_data_root(data_root),
         include_nomenclature,
@@ -257,6 +274,7 @@ def assemble(
         flow_links,
         flow_terms_of,
         include_located,
+        located_everywhere,
     )
 
 
@@ -268,6 +286,7 @@ def coverage(
     flow_links: Path | str | None = None,
     flow_terms_of: str | None = None,
     include_located: bool = True,
+    located_everywhere: bool = False,
 ) -> Coverage:
     """What would be linked, without touching Brightway."""
     return assemble(
@@ -278,6 +297,7 @@ def coverage(
         flow_links,
         flow_terms_of,
         include_located,
+        located_everywhere,
     ).coverage
 
 
@@ -291,6 +311,7 @@ def import_db(
     flow_links: Path | str | None = None,
     flow_terms_of: str | None = None,
     include_located: bool = True,
+    located_everywhere: bool = False,
 ) -> Coverage:
     """Install one inventory `source`, the EF 3.1 flows and the EF 3.1 methods into the
     Brightway project `project`, with the installer's own writer."""
@@ -304,6 +325,7 @@ def import_db(
         flow_links,
         flow_terms_of,
         include_located,
+        located_everywhere,
     )
     write(result.built, project=project, overwrite=overwrite)
     return result.coverage
@@ -320,6 +342,7 @@ def import_files(
     flow_links: Path | str | None = None,
     flow_terms_of: str | None = None,
     include_located: bool = True,
+    located_everywhere: bool = False,
 ) -> Coverage:
     """Write one inventory `source` and EF 3.1 as plain files instead of a Brightway project:
     the installer's files export, with what this package adds said in its manifest and, for
@@ -335,6 +358,7 @@ def import_files(
         flow_links,
         flow_terms_of,
         include_located,
+        located_everywhere,
     )
     write_files(
         result,

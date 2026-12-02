@@ -1,7 +1,8 @@
 """What got linked, what did not, and the citation the user must carry.
 
 The counts of the installer (``sentier_brightway.report.Coverage``), and beside them what
-this package adds: the flows that name a country, and how the flows were linked."""
+this package adds: the flows that name a country and in which methods they take its factor,
+and how the flows were linked."""
 
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ from sentier_brightway.constants import (
     inventory_db,
     residual_db,
 )
+
+from .located import BY_DEFAULT
 
 
 @dataclass(frozen=True)
@@ -34,14 +37,17 @@ class Coverage:
     inventory_db: str = inventory_db(DEFAULT_SOURCE)
     residual_db: str = residual_db(DEFAULT_SOURCE)
     # subset of flows_mapped: flows that name a country and are linked to the flow of that
-    # country, with the country's factor in the methods that have one
+    # country, with the country's factor in water use (``located.BY_DEFAULT``), or, with
+    # ``located_everywhere``, in every method that has one
     flows_located: int = 0
     # per method, how many flows of a country take that country's own factor in it, sorted by
     # method id: the methods in which naming a country can move a score, and no other
     located_by_method: tuple[tuple[str, int], ...] = ()
-    # linked flows that name a country for which no method has a factor of that country:
-    # they keep the factor without a location
+    # linked flows that name a country for which none of those methods has a factor of that
+    # country: they keep the factor without a location
     flows_named_without: int = 0
+    # the countries' factors were taken in every method that has one, not only in water use
+    located_everywhere: bool = False
     # how the elementary flows were linked: through the mapping folder of sentier-mappings,
     # or through Brightway Flows (then ``link_lines`` is that linking's own report)
     linking: str = "sentier-mappings"
@@ -58,11 +64,17 @@ class Coverage:
 
 def render(cov: Coverage) -> str:
     residual_lines = [f"  {comp}: {n}" for comp, n in cov.residual_by_compartment] or ["  none"]
+    if cov.located_everywhere:
+        where, which = "where a method has one", "no method has a"
+    else:
+        named = " and ".join(BY_DEFAULT.values())
+        where = f"in {named}, and the factor without a location in every other method"
+        which = f"{named} has no"
     located_lines = []
     if cov.flows_located:
         located_lines = [
             f"  {cov.flows_located} of the linked flows name a country and take that country's "
-            "factor where a method has one"
+            f"factor {where}"
         ]
         if cov.located_by_method:
             located_lines.append(
@@ -71,8 +83,8 @@ def render(cov: Coverage) -> str:
             )
     if cov.flows_named_without:
         located_lines.append(
-            f"  {cov.flows_named_without} of the linked flows name a country for which no "
-            "method has a factor of that country; they keep the factor without a location"
+            f"  {cov.flows_named_without} of the linked flows name a country for which {which} "
+            "factor of that country; they keep the factor without a location"
         )
     conflict_lines = []
     if cov.unit_conflicts:

@@ -201,4 +201,5 @@ def test_the_manifest_names_what_the_data_root_holds_and_no_pin_it_does_not_hold
     }
     # what this package adds to the installer's manifest
     assert (manifest["linking"], manifest["include_located"]) == ("sentier-mappings", True)
+    assert manifest["located_everywhere"] is False  # water use only, the default
     assert manifest["coverage"]["flows_named_without"] == 0

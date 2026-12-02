@@ -28,11 +28,12 @@ build's pins (`src/bafu_brightway/sources.toml`) name that commit, so `bafu-brig
 on its own and the build read the same mapping. They are this repository's pins: the
 installer has pins of its own, which move with it, and the build does not read those.
 
-**A flow that names a country takes that country's factor** (since 15 November 2026). BAFU
-has 238 elementary flows with a country in their name, such as `Water, CH`. The mapping
-states the country, and the methods hold factors of single countries, for water use mostly.
-The build brings the two together for 184 of those flows; every other flow takes the factor
-without a location. See "Flows that name a country" below.
+**A flow that names a country takes that country's factor in water use** (since 15 November
+2026; in water use only since 2 December 2026). BAFU has 238 elementary flows with a country
+in their name, such as `Water, CH`. The mapping states the country, and the methods hold
+factors of single countries, for water use mostly. The build brings the two together for 182
+of those flows, in water use. In every other method, and for every other flow, the factor
+without a location applies. See "Flows that name a country" below.
 
 **The build can also link through those identifiers** (`build --linking brightway-flows`,
 since 15 November 2026). It is a second way to build. The whole path runs under it, and it
@@ -245,7 +246,8 @@ name.
   (`inventory.py:141-161`). `load_bridge` reads the mapping's `replace` entries in package
   order, first entry wins (`bridge.py:125-136`). `load_methods` reads the factors that have no
   location, which every flow takes, and the factors of single countries, which a flow takes
-  only where it names the country (`located.py`; see "Flows that name a country").
+  only where it names the country, and by default only in water use (`located.py`; see
+  "Flows that name a country").
 - Every exchange is linked while the nodes are built (`build.py:219-235`): the product to its
   own dataset, a technosphere input to the dataset its `flow` names, an elementary exchange to
   the EF 3.1 flow the mapping gives for its flow identifier, multiplied by the mapping's
@@ -443,11 +445,13 @@ flow to its EF 3.1 flow and states the country beside it. sentier-methods holds,
 factors without a location, 42,689 factors of single countries in 11 of the 25 methods.
 
 The installer reads only the factors without a location, so on its own it scores `Water,
-CH` like water anywhere. `src/bafu_brightway/located.py` adds the step: a linked flow that names a country for which a
-method has that country's factor is linked to the flow of that country: a node of its own
-in `ef-3.1-biosphere`, named like the flow with the country added, with the country as its
-`location`. It takes the country's factor in every method that has one, and the flow's
-factor without a location in every other method.
+CH` like water anywhere. `src/bafu_brightway/located.py` adds the step. A linked flow that
+names a country, where water use has that country's factor, is linked to the flow of that
+country: a node of its own in `ef-3.1-biosphere`, named like the flow with the country
+added, with the country as its `location`. It takes the country's factor in water use and
+the flow's factor without a location in every other method. With
+`--located-in-every-method` the same holds for every method that has a factor of the
+country (see "Which methods take a country's factor" below).
 
 A flow that names no country keeps the factor without a location, whatever the location
 of the dataset it is in. Nothing says where such an exchange takes place, and BAFU's own
@@ -458,8 +462,8 @@ BAFU's published ones to 0.01 %.
 ### What it changes, measured on 15 November 2026
 
 `scripts/compare_located_factors.py` builds BAFU's release with and without the factors of
-countries and scores all 11,947 datasets. The record is
-`community/runs/factors-of-countries-2026-11-15.json`.
+countries and scores all 11,947 datasets. "With" means in every method that has one, which
+was the default then. The record is `community/runs/factors-of-countries-2026-11-15.json`.
 
 | | |
 |---|---:|
@@ -493,11 +497,40 @@ a second reading of what such a flow means:
 Water use comes much closer. Land use moves away for the five datasets: for the two flows
 of rail land, BAFU's results follow the factor without a location.
 
-`bafu-brightway db --skip-located` builds as before, and so do `build_release.py build
---skip-located` and `build_release.py release --skip-located`, which hand the switch to the
-installer for both builds. A build records under `install.located` whether its flows took
-the factors of countries, and its label says "the world's factors" when they did not.
-Without the switch the countries' factors are on, for water use and for land use alike.
+### Which methods take a country's factor
+
+Since 2 December 2026 a flow that names a country takes its country's factor in water use
+only. In every other method it takes the factor without a location. The reason is land use:
+in the measurement above it moves away from BAFU's results for 5 datasets, and the reading
+of the two flows of rail land is to be settled with BAFU first.
+
+sentier-methods also holds factors of single countries in nine other methods: acidification,
+particulate matter, marine and terrestrial eutrophication, freshwater ecotoxicity, human
+toxicity and photochemical ozone formation. By default none of them applies. In the
+measurement above none of the nine had a factor for a flow that BAFU names with a country.
+
+On the pinned data, 182 flows take their country's factor in water use (4,243 exchanges, 74
+countries); they end on 181 flows of a country. 56 flows name a country that water use has
+no factor for; the two flows of rail land are among them. This was counted on 2 December
+2026 and not scored. By construction, the default's water use scores are those measured
+above with the factors of countries, and its scores in every other category are those
+without them.
+
+| Option | A flow that names a country takes its country's factor |
+|---|---|
+| none (the default) | in water use |
+| `--located-in-every-method` | in every method that has one: water use and land use on BAFU:2026 v1, as from 15 November to 2 December 2026 |
+| `--skip-located` | in no method |
+
+`bafu-brightway db`, `files`, `coverage` and `backtest` take both options, and so do
+`build_release.py build` and `build_release.py release`, which hand them to the installer for
+both builds. The two options exclude each other. A build records under `install.located`
+whether its flows took the factors of countries, and under `install.located_everywhere`
+whether they took them in every method. A record with `located` and without
+`located_everywhere` was written when every method was the default, and the comparison of
+two builds reads it that way. A files export records the same as `include_located` and
+`located_everywhere` in its manifest. A build's label says "the world's factors" when no flow
+took a country's factor, and "the countries' factors in every method" with the second option.
 
 ## The second linking: through Brightway Flows
 
@@ -549,8 +582,8 @@ several of BAFU's flows says where the flow goes as far as those flows agree.
 uses (the mapping at `179aab3`), and scores all 11,947 datasets in the 25 categories. The
 record is `community/runs/flow-linking-in-the-build-2026-11-15.json`. A flow "has a factor"
 in a method when the flow it is linked to has one there that is not zero. Both ways give a
-flow that names a country its country's factor (184 flows under the mapping, 183 under the
-links).
+flow that names a country its country's factor in every method that has one, the default
+then (184 flows under the mapping, 183 under the links).
 
 | | Mapping of sentier-mappings | Links of patch 0010 |
 |---|---:|---:|
@@ -639,8 +672,8 @@ is BAFU's chlorine to air.
    spelling of `Europe without Switzerland`. They are joined now, and the run report counts
    them (`own_location_spellings_joined`).
 8. *(Closed in part on 15 November 2026.)* Only factors without a location were installed.
-   A flow that names a country now takes that country's factor ("Flows that name a
-   country"). What stays: a flow that names no country takes the factor without a location
+   A flow that names a country now takes that country's factor in water use ("Flows that
+   name a country"). What stays: a flow that names no country takes the factor without a location
    whatever the location of its dataset, because nothing says where such an exchange takes
    place; only EF 3.1 is installed; and uncertainty is carried into the Brightway database
    but not into the files export.

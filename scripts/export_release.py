@@ -1197,16 +1197,29 @@ def check_ilcd(path, activities, marks):
     return problems
 
 
-def hold_back(formats, checks, files, out):
+def held_reason(kind, tools):
+    """Why `kind` is held back, then where its correction stands and which writer built it.
+
+    The notes of a tag print this for every format they leave out, so that a reader sees
+    why the format is missing and what would bring it back.
+    """
+    writer, change = HELD_BACK_FIX[kind]
+    pinned = tools.get(writer)
+    built = f"; this build's writer is {writer} {pinned}" if pinned else ""
+    return f"{HELD_BACK[kind]} The correction is proposed in {change}{built}."
+
+
+def hold_back(formats, checks, files, out, tools=None):
     """Set aside the files of the formats in `HELD_BACK`: `{kind: reason}` for those held.
 
     A held-back format was written and read back like any other. What its read-back found
     is kept in `checks`; its status becomes "held back" instead of "failed", and its file
     moves into `HELD_FOLDER`, so that it is not among the files a build keeps. A format
-    that was not written, or that failed before its read-back, stays failed.
+    that was not written, or that failed before its read-back, stays failed. The reason
+    names the proposed correction and the writer's version from `tools` (`held_reason`).
     """
     held = {}
-    for kind, reason in HELD_BACK.items():
+    for kind in HELD_BACK:
         entry = formats.get(kind)
         if entry is None or not files[kind].is_file():
             continue
@@ -1230,7 +1243,7 @@ def hold_back(formats, checks, files, out):
         folder = out / HELD_FOLDER
         folder.mkdir(exist_ok=True)
         files[kind] = files[kind].rename(folder / files[kind].name)
-        held[kind] = reason
+        held[kind] = held_reason(kind, tools or {})
     return held
 
 
@@ -1253,6 +1266,18 @@ HELD_BACK = {
         "The read-back only counts the datasets and searches for the credit. No exchange is "
         "compared, and the writer takes the direction of an exchange from the sign of its "
         "amount."
+    ),
+}
+#: For each held-back format: the distribution that writes it (its version is among the
+#: tool versions) and the change that corrects the writer. Both are named in the reason.
+HELD_BACK_FIX = {
+    "openlca": (
+        "bw-interchange-export",
+        "https://gitlab.com/eos-lci/bw-interchange-export/-/merge_requests/15",
+    ),
+    "ilcd": (
+        "bw-ilcd-bridge",
+        "https://gitlab.com/eos-lci/bw-ilcd-bridge/-/merge_requests/5",
     ),
 }
 HELD_FOLDER = "held-back"
@@ -1572,7 +1597,7 @@ def export_release(
         if stats[ECOSPOLD] is not FAILED:
             read_back(ECOSPOLD, lambda: ecospold_export.check(files[ECOSPOLD], ecospold, **packed))
 
-    held = hold_back(formats, checks, files, out)
+    held = hold_back(formats, checks, files, out, tools)
     pairs = Counter(
         f"{row['declared_unit']} for a {'flow' if row['kind'] == 'biosphere' else 'dataset'} "
         f"in {row['supplier_unit']}"
