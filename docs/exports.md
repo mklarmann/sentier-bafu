@@ -81,6 +81,13 @@ and a tag does not keep them.
   It compares no exchange, so the manifest says `"counted"` for it, never `true`. Its writer
   takes the direction of an exchange from the sign of its amount.
 
+The corrections are proposed upstream: for openLCA in
+[bw-interchange-export!15](https://gitlab.com/eos-lci/bw-interchange-export/-/merge_requests/15),
+for ILCD in [bw-ilcd-bridge!5](https://gitlab.com/eos-lci/bw-ilcd-bridge/-/merge_requests/5)
+(`HELD_BACK_FIX`). The reason a build records for a held-back format names that change and
+the version of the writer it ran (`held_reason`), and the notes of a tag print it, so a
+reader of a tag sees why a format is missing and what would bring it back.
+
 The list is strict. A format on it whose read-back compares every exchange and finds no
 difference fails the step, with the words to take it off the list. So when the writers are
 corrected and their pinned version moves, the build says so. A format that is held back
