@@ -1,9 +1,12 @@
 """Measure what the factors of single countries change.
 
 BAFU has elementary flows that name a country (`Water, CH`). The installer links such a flow
-to the flow of that country and gives it that country's factor in every method that has one
-(`src/bafu_brightway/located.py`). This script builds BAFU's release both ways, with and
-without that, scores every dataset in the 25 EF 3.1 categories and writes what differs:
+to the flow of that country and gives it that country's factor (`located.py` in
+`src/bafu_brightway`): by default in water use only, with `--located-in-every-method` in
+every method that has one. This script builds BAFU's release two ways, with the factors of
+countries in every method that has one and without any, scores every dataset in the 25 EF
+3.1 categories and writes what differs. The water use row is what the default changes; every
+other category's row is what the switch for every method adds to it:
 
 * how many flows name a country, how many of them take a factor of their country, and in
   which methods;
@@ -36,6 +39,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from compare_flow_linkings import pinned_data, relative  # noqa: E402
 
+#: the names of the two builds, as the record of 15 November 2026 has them; WITH takes the
+#: factors of countries in every method that has one
 WITH, WITHOUT = "with the factors of countries", "with the factors without a location only"
 #: A score below this share of the category's median score is zero to the precision of the
 #: solve (water use: scores of 1e-17 beside a median of 0.04). Such a dataset still counts
@@ -61,7 +66,8 @@ def directions(x, y, moved) -> dict:
 
 
 def flows(data_root: Path) -> dict:
-    """The flows that name a country, and which of them take a factor of their country."""
+    """The flows that name a country, and which of them take a factor of their country in
+    some method; `targets_with_the_methods_own_factor_of_the_country` says in which."""
     from sentier_brightway.bridge import load_bridge
     from sentier_brightway.inventory import load_inventory
     from sentier_brightway.methods import load_methods
@@ -101,7 +107,13 @@ def scores(work: Path, data_root: Path) -> tuple[dict, dict[str, Path]]:
     frames, folders = {}, {}
     for name, located in ((WITH, True), (WITHOUT, False)):
         folders[name] = work / ("located" if located else "not-located")
-        sb.import_files(folders[name], data_root=data_root, overwrite=True, include_located=located)
+        sb.import_files(
+            folders[name],
+            data_root=data_root,
+            overwrite=True,
+            include_located=located,
+            located_everywhere=located,
+        )
         frames[name] = score_all(folders[name], CATEGORIES).frame.set_index("code")
     plain = frames[WITHOUT]
     with_countries = frames[WITH].loc[plain.index]

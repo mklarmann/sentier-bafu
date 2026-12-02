@@ -101,8 +101,8 @@ def flows(data_root: Path, flow_links: Path) -> dict:
 
     A flow "has a factor" in a method when the flow it is linked to has a factor there that
     is not zero. A factor table also lists flows with a factor of zero; those do not count.
-    Both sides are what the installer builds: a flow that names a country is on the flow of
-    that country, with that country's factor, under either linking.
+    Both sides are what the installer builds by default: a flow that names a country is on
+    the flow of that country, with that country's factor in water use, under either linking.
     """
     from dataclasses import replace
 

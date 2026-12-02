@@ -304,11 +304,13 @@ class WholePath(unittest.TestCase):
                 self.assertAlmostEqual(climate[code] / value, 1.0, places=6, msg=(build, code))
             for code, value in expected["fossils"].items():
                 self.assertAlmostEqual(fossils[code], value, places=4, msg=(build, code))
-            # the flow that names Switzerland scores with Switzerland's factor, not the world's
+            # the flow that names Switzerland scores with Switzerland's factor, not the world's:
+            # water use is where a build takes the countries' factors by default
             water = self.scores(build, WATER)
             for code, value in expected["water"].items():
                 self.assertAlmostEqual(water[code] / value, 1.0, places=5, msg=(build, code))
-            self.assertEqual(self.load(build, "build.json")["install"]["located"], True)
+            install = self.load(build, "build.json")["install"]
+            self.assertEqual((install["located"], install["located_everywhere"]), (True, False))
 
     def test_renamed_and_moved_flows_stay_on_their_ef_flow(self):
         comparison = self.load("comparison.json")

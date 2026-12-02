@@ -266,10 +266,16 @@ def plan(args: argparse.Namespace) -> dict:
             f"({contribution['name']}), {standing(contribution)}"
         )
     located = not getattr(args, "skip_located", False)
+    everywhere = getattr(args, "located_in_every_method", False)
+    if everywhere and not located:
+        raise BuildError("--skip-located and --located-in-every-method exclude each other")
     if not located:
         default_label += ", the world's factors"
+    elif everywhere:
+        default_label += ", the countries' factors in every method"
     return {
         "located": located,
+        "located_everywhere": everywhere,
         "label": args.label or default_label,
         "patched": patched,
         "contribution": contribution,
@@ -301,6 +307,15 @@ def plan(args: argparse.Namespace) -> dict:
         "logs": out / "logs",
         "record": out / "build.json",
     }
+
+
+def located_options(paths: dict) -> list[str]:
+    """The installer's options for the factors of countries: none for the default (a flow
+    that names a country takes its country's factor in water use), one for every method,
+    one for none."""
+    if not paths["located"]:
+        return ["--skip-located"]
+    return ["--located-in-every-method"] if paths["located_everywhere"] else []
 
 
 def latest_release(venvs: Path | None) -> Path:
@@ -378,7 +393,11 @@ def build(args: argparse.Namespace) -> int:
         "install": {
             "source": database,
             "flow_terms_of": PROVIDER_SOURCE if paths["patched"] else None,
+            # whether a flow that names a country took its country's factor, and in which
+            # methods: in water use, or in every method that has one. A record without
+            # `located_everywhere` was written when that was the default (`compare_builds`)
             "located": paths["located"],
+            "located_everywhere": paths["located_everywhere"],
             "flow_links": {"file": FLOW_LINKS.name, "sha256": adapter.sha256_file(FLOW_LINKS)}
             if flow_links
             else None,
@@ -561,7 +580,7 @@ def build(args: argparse.Namespace) -> int:
                 *("--report", str(install_report)),
                 *flows_of,
                 *flow_links,
-                *([] if paths["located"] else ["--skip-located"]),
+                *located_options(paths),
             ),
             bw_env,
         )
@@ -622,7 +641,7 @@ def build(args: argparse.Namespace) -> int:
                     *("--xlsx", str(workbook.resolve())),
                     *flows_of,
                     *flow_links,
-                    *([] if paths["located"] else ["--skip-located"]),
+                    *located_options(paths),
                 ),
                 project.env(),
             )
@@ -1008,6 +1027,7 @@ def release(args: argparse.Namespace) -> int:
     options += ["--labels", str(args.labels.resolve()), "--xsd-check", args.xsd_check]
     options += ["--linking", args.linking]
     options += ["--skip-located"] if args.skip_located else []
+    options += ["--located-in-every-method"] if args.located_in_every_method else []
     options += ["--sample", str(args.sample.resolve())] if args.sample else []
     if args.published_results:
         options += ["--published-results", str(args.published_results.resolve())]
@@ -1230,11 +1250,19 @@ def arguments() -> argparse.ArgumentParser:
     located_help = (
         "Give every elementary flow the factor without a location, also a flow that names a "
         "country (`Water, CH`). Without this option such a flow takes its country's factor "
-        "where a method has one: water use comes closer to BAFU's published results, land "
-        "use moves away for five datasets (docs/brightway-build.md)."
+        "in water use, and the factor without a location in every other method "
+        "(docs/brightway-build.md)."
+    )
+    everywhere_help = (
+        "Give a flow that names a country (`Water, CH`) its country's factor in every method "
+        "that has one, land use included, not only in water use. Measured on 15 November "
+        "2026, land use then moves away from BAFU's published results for five datasets "
+        "(docs/brightway-build.md)."
     )
     b.add_argument("--linking", choices=LINKINGS, default=LINKINGS[0], help=linking_help)
-    b.add_argument("--skip-located", action="store_true", help=located_help)
+    located = b.add_mutually_exclusive_group()
+    located.add_argument("--skip-located", action="store_true", help=located_help)
+    located.add_argument("--located-in-every-method", action="store_true", help=everywhere_help)
     b.add_argument("--only", nargs="+", metavar="ID", help="Apply only these patches")
     b.add_argument("--skip", nargs="+", metavar="ID", help="Don't apply these patches")
     b.add_argument(
@@ -1331,7 +1359,9 @@ def arguments() -> argparse.ArgumentParser:
         "(repeatable); its database and exports say if nobody has",
     )
     r.add_argument("--linking", choices=LINKINGS, default=LINKINGS[0], help=linking_help)
-    r.add_argument("--skip-located", action="store_true", help=located_help)
+    located = r.add_mutually_exclusive_group()
+    located.add_argument("--skip-located", action="store_true", help=located_help)
+    located.add_argument("--located-in-every-method", action="store_true", help=everywhere_help)
     r.add_argument("--xsd-check", choices=("off", "end", "every-step"), default="every-step")
     r.add_argument("--sample", type=Path, help="Datasets the audit scores (see `build`)")
     r.add_argument("--labels", type=Path, default=LABELS, help="See `build`")
