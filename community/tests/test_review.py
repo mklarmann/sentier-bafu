@@ -25,6 +25,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -32,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import last_run  # noqa: E402
 from runrecord import before_after, example, review  # noqa: E402
+from sitebuild import shell  # noqa: E402
 from test_before_after import a_comparison, a_record  # noqa: E402
 from test_last_run import OTHER_LINES, OTHER_RUN, a_transcript, another_account  # noqa: E402
 from test_sibling_site import build_site, sibling  # noqa: E402
@@ -419,6 +421,71 @@ class PageTests(unittest.TestCase):
             self.assertEqual(re.findall(r'href="([^"]+)"', bar), ["run.html", "about/data.html", "before-after.html"])
             self.assertNotIn("aria-current", bar)
             self.assertNotIn('<nav class="subnav"', (out / "findings.html").read_text())
+
+    def test_build_views_can_hang_under_a_page_of_their_own_and_name_each_build(self):
+        """A site that shows two builds, the newest first: the row hangs under a page of the main
+        navigation that is not the walk through the run, and `labels` names both."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            shutil.copytree(self.root, root)
+            config_file = root / "site/config.json"
+            config = json.loads(config_file.read_text())
+            config["nav"] = [item for item in config["nav"] if item[0] != "run.html"] + [["build.html", "Build"]]
+            config["documents"].append({"title": "The newest build", "source": "site/build.md", "page": "build.html",
+                                        "description": "The newest build."})
+            (root / "site/build.md").write_text("# The newest build\n\nWhat the newest release holds.\n")
+            config["build_navigation"] = {
+                "parent": "build.html",
+                "labels": {"build.html": "Release 4.0", "run.html": "Release 3.2"},
+                "comparison": "Comparison",
+                "pages": {"about/data.html": "Data", "absent.html": "Missing view"},
+                "order": ["run.html", "before-after.html", "about/data.html"],
+            }
+            config_file.write_text(json.dumps(config))
+            out = Path(tmp) / "site"
+            build_site.build(out, root=root, offline=True, last_run_snapshot=self.kept / "with.json")
+            for name in ("build.html", "run.html", "before-after.html", example.PAGE, "about/data.html"):
+                page = (out / name).read_text()
+                main = re.search(r'<nav class="nav".*?</nav>', page, re.S)[0]
+                bar = re.search(r'<nav class="subnav".*?</nav>', page, re.S)[0]
+                self.assertEqual(re.findall(r'aria-current="page">([^<]+)<', main), ["Build"], name)
+                self.assertIn('aria-label="Build: its parts"', bar)
+                self.assertEqual(re.findall(r'href="(?:\.\./)*([^"]+)"', bar), ["build.html", "run.html", "before-after.html", "about/data.html"])
+                self.assertEqual(re.findall(r">([^<]+)</a>", bar), ["Release 4.0", "Release 3.2", "Comparison", "Data"])
+                self.assertEqual(bar.count("aria-current"), 1, name)
+            for name in ("build.html", "run.html", "before-after.html"):
+                bar = re.search(r'<nav class="subnav".*?</nav>', (out / name).read_text(), re.S)[0]
+                self.assertIn(f'<a href="{name}" aria-current="page">', bar)
+            self.assertNotIn('<nav class="subnav"', (out / "findings.html").read_text())
+            self.assertEqual(self.run_in("scripts/check_site.py", str(out)).returncode, 0)
+
+            # Without labels, the parent is the overview and the walk through the run has its title.
+            del config["build_navigation"]["labels"]
+            config_file.write_text(json.dumps(config))
+            build_site.build(out, root=root, offline=True, last_run_snapshot=self.kept / "with.json")
+            bar = re.search(r'<nav class="subnav".*?</nav>', (out / "build.html").read_text(), re.S)[0]
+            self.assertEqual(re.findall(r">([^<]+)</a>", bar)[:2], ["Overview", "The run"])
+
+            # A parent the main navigation does not have is a mistake in the configuration, said so.
+            config["build_navigation"]["parent"] = "elsewhere.html"
+            config_file.write_text(json.dumps(config))
+            with self.assertRaisesRegex(ValueError, "elsewhere.html"):
+                build_site.build(out, root=root, offline=True, last_run_snapshot=self.kept / "with.json")
+
+    def test_build_views_without_a_parent_hang_under_the_walk_through_the_run_as_before(self):
+        site = SimpleNamespace(
+            walk_page="run.html", last_run=None, docs=[{"page": "run.html", "title": "The run"}, {"page": "about/data.html", "title": "Data"}],
+            config={"nav": [["index.html", "Overview"], ["run.html", "The run"]],
+                    "build_navigation": {"comparison": "Comparison", "pages": {"about/data.html": "Data"}}},
+        )
+        before = shell.build_views(site)
+        self.assertEqual(before, ({"run.html": "Overview", "about/data.html": "Data"},
+                                  {"run.html": "run.html", "about/data.html": "about/data.html"}))
+        site.config["build_navigation"]["parent"] = "run.html"
+        self.assertEqual(shell.build_views(site), before)
+        site.config["nav"] = [["index.html", "Overview"]]
+        del site.config["build_navigation"]["parent"]
+        self.assertEqual(shell.build_views(site), ({}, {}))
 
     def test_private_diagnostics_cannot_enter_a_public_run_record(self):
         self.assertTrue(last_run.public_diagnostics_errors({"audience": "local"}))

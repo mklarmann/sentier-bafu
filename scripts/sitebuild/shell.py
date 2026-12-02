@@ -20,12 +20,27 @@ NAV_SCRIPT = """<script>
 
 
 def build_views(site):
-    """The build's second navigation row and the section each result belongs to."""
+    """The build's second navigation row and the section each result belongs to.
+
+    The row hangs under one page of the main navigation, its parent: the walk through the run,
+    unless `build_navigation` names another page as `parent`. The parent comes first, then the
+    pages that `order` names, then the rest. The parent is called "Overview" and the walk
+    through the run, when it is not the parent, by the title of its page; `labels` names any
+    page of the row otherwise. The first page of the row is its parent (`shell` reads it so)."""
     config = site.config.get("build_navigation")
-    if not config or site.walk_page not in dict(site.config["nav"]):
+    if not config:
         return {}, {}
-    views = {site.walk_page: "Overview"}
-    sections = {site.walk_page: site.walk_page}
+    nav = dict(site.config["nav"])
+    parent = config.get("parent", site.walk_page)
+    if parent not in nav:
+        if "parent" in config:
+            raise ValueError(f'"build_navigation" in site/config.json hangs the build under {parent!r}, which "nav" does not have')
+        return {}, {}
+    views = {parent: "Overview"}
+    sections = {parent: parent}
+    if site.walk_page and site.walk_page != parent:
+        views[site.walk_page] = next(doc["title"] for doc in site.docs if doc["page"] == site.walk_page)
+        sections[site.walk_page] = site.walk_page
     run = site.last_run or {}
     if run.get("state") == "read":
         from .lastrun import TAG_IDS
@@ -43,7 +58,10 @@ def build_views(site):
         if page in documents:
             views[page] = label
             sections[page] = page
-    order = [site.walk_page, *config.get("order", []), *views]
+    for page, label in config.get("labels", {}).items():
+        if page in views:
+            views[page] = label
+    order = [parent, *config.get("order", []), *views]
     return {page: views[page] for page in order if page in views}, sections
 
 
@@ -59,10 +77,11 @@ def shell(site, title, body, current, up="", page=None, description=None, head="
     current = c.get("nav_parents", {}).get(section, section)
     views = c.get("section_navigation", {}).get(current, {})
     parent = current
+    build_parent = next(iter(site.build_views), None)
     if build_section:
-        current = site.walk_page
+        current = build_parent
     if build_section or (home and site.build_views and c["build_navigation"].get("on_home")):
-        parent, views, section = site.walk_page, site.build_views, build_section
+        parent, views, section = build_parent, site.build_views, build_section
     subnav = ""
     if views:
         links = "".join(
