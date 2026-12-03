@@ -27,6 +27,11 @@ and returns one record. The site shows it as it is (`scripts/sitebuild/lastrun.p
 run, not the last run that worked. A run that failed is shown as failed, with the step and
 the reason; a run that kept nothing is shown with what GitHub recorded about it.
 
+A page can also show a run that it names, <!-- generated: last-run NAME -->: a run of the
+same workflow that keeps its files apart from the others, in the artifact `ARTIFACT-NAME`
+(`of`). A workflow that runs once for each release of a provider keeps each release's files
+so, and each release's page shows its own run. `--of NAME` reads such a run.
+
 `tagged` is for a workflow that also runs for a tag and then keeps its result under that
 tag: `job` is how the name of the job that keeps it begins, `tags` how such a tag begins.
 What is kept under such tags is then read as well, with its files, and the page says where
@@ -107,6 +112,7 @@ def pair_files(index):
 
 WORKFLOW_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml")
 PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}")
+RUN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 
 
 def settings(config):
@@ -135,6 +141,15 @@ def settings(config):
     ):
         raise ValueError('site/config.json: run.tagged is {"job", "tags"}, two short plain names')
     return {**value, "tagged": tagged}
+
+
+def of(run, name):
+    """The settings of the run a page names with <!-- generated: last-run NAME -->: a run of
+    the workflow that `run` names, whose files are kept in the artifact `ARTIFACT-NAME`. Raises
+    ValueError for a name that cannot be part of an artifact's name, as "4.0" can."""
+    if not isinstance(name, str) or not RUN_NAME.fullmatch(name):
+        raise ValueError(f"a run a page names has a short plain name, as 4.0, not {name!r}")
+    return {**run, "artifact": f"{run['artifact']}-{name}"}
 
 
 def now():
@@ -597,12 +612,20 @@ def main(argv=None):
         "are read from the same folder",
     )
     parser.add_argument("--commit", help="With --local: the commit the run was made of")
+    parser.add_argument(
+        "--of",
+        metavar="NAME",
+        help="The run a page names with <!-- generated: last-run NAME -->: its files are in the "
+        "artifact ARTIFACT-NAME",
+    )
     parser.add_argument("--out", type=Path, required=True, help="Where to write the record")
     args = parser.parse_args(argv)
     try:
         run = settings(json.loads(args.config.read_text(encoding="utf-8")))
         if run is None:
             raise ValueError(f'{args.config} says nothing about a run: it has no "run"')
+        if args.of is not None:
+            run = of(run, args.of)
         if args.local:
             if not (args.summary and args.transcript):
                 parser.error("--local needs --summary FILE and --transcript FILE")

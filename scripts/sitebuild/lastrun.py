@@ -20,6 +20,11 @@ terms (site/config.json "download"), every such link asks first: it leads to the
 the script (assets/download.js) shows them in a dialog and hands out the file only when the
 reader accepts. Nothing about the click is recorded.
 
+A page can also show a run of the same workflow that it names, <!-- generated: last-run NAME
+-->: one release of several, say, each run keeping its files in an artifact of its own. Such a
+run is shown as the last run is, with ids of its own (`named_ids`), and its record is a file of
+its own (`record_file`).
+
 Nothing here knows a dataset or a tool: a step is what the run names, with the words the
 site's own file has for it. The page adds no step of its own. A step the run says it could not run
 in this place ("not run here") is drawn as open, with the run's reason, and is no failure. A run that did not happen
@@ -77,6 +82,18 @@ FINDING = re.compile(r"\b[A-Z]{1,4}[0-9]{1,6}\b")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 TAG_IDS = "tag-"                               # what the ids of the second run on a page begin with
 MARKER = re.compile(r"\[(.+?)\] ")
+RECORD_FILE = "api/v1/last-run.json"
+
+
+def named_ids(name):
+    """What the ids of a run a page names begin with: "run-4-0-" for the run named 4.0."""
+    return "run-" + re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-") + "-"
+
+
+def record_file(name=None):
+    """The file of the site that holds the record of the last run, or of the run named `name`."""
+    return RECORD_FILE if name is None else RECORD_FILE.removesuffix(".json") + f"-{name}.json"
+
 
 
 def moment(iso):
@@ -442,7 +459,7 @@ def figure(value):
     return thousands(value) if isinstance(value, int) and not isinstance(value, bool) else str(value)
 
 
-def showcase(site, record, up, title="The last run", ids=""):
+def showcase(site, record, up, title="The last run", ids="", file=RECORD_FILE):
     """The run as a walk through its steps. Without the script it is a page to read: the
     answers, every step with what it does and its numbers, and the whole transcript. The
     script (assets/replay.js) shows one step at a time beside the transcript and replays it."""
@@ -553,7 +570,7 @@ def showcase(site, record, up, title="The last run", ids=""):
             f'<p class="note run-note">{plural(len(data["lines"]), "line")}, exactly as the run printed them, each with its time since the start. '
             f"{ended}{cut} The replay shortens the waits and changes nothing else. "
             f'SHA-256 of the lines: {short(data["sha256"])}. '
-            f'The same record as a file: <a href="{up}api/v1/last-run.json"><code>api/v1/last-run.json</code></a>.</p>'
+            f'The same record as a file: <a href="{up}{esc(file)}"><code>{esc(file)}</code></a>.</p>'
         )
     return (
         f'<section class="run" data-run="{ids}" aria-labelledby="{ids}the-last-run">{head}{stage}{below}{note}</section>'
@@ -627,11 +644,11 @@ def lower(name):
     return name[:1].lower() + name[1:]
 
 
-def view(site, record, up, title, ids=""):
+def view(site, record, up, title, ids="", file=RECORD_FILE):
     """One run as a part of the page: the walk through it, or what GitHub recorded of it."""
     if record.get("summary") is None:
         return plain(site, record, up, title, ids)
-    return showcase(site, record, up, title, ids)
+    return showcase(site, record, up, title, ids, file)
 
 
 def started(record):
@@ -640,39 +657,42 @@ def started(record):
     return day(str(at)[:10], long=True) if moment(at) else ""
 
 
-def last_run(site, up=""):
-    """The block a prose page asks for with <!-- generated: last-run -->. Where the record
-    also holds the last run that was made for a tag, the page holds both: the work as it
+def last_run(site, up="", run=None):
+    """The block a prose page asks for with <!-- generated: last-run -->, or with
+    <!-- generated: last-run NAME --> for the run named NAME (`site.named_runs`). Where the
+    record also holds the last run that was made for a tag, the page holds both: the work as it
     stands, and the one that others should use. A switch, which the script shows, chooses
     between them; without the script the two stand one after the other."""
-    record = site.last_run
+    record = site.last_run if run is None else site.named_runs[run]
+    base, file = ("", RECORD_FILE) if run is None else (named_ids(run), record_file(run))
     name = lower(named(record))
     if record["state"] != "read":
         return (
-            '<section class="run run-plain" aria-labelledby="the-last-run">'
-            f'<h2 class="run-title" id="the-last-run">The last {esc(name)}</h2>'
+            f'<section class="run run-plain" aria-labelledby="{base}the-last-run">'
+            f'<h2 class="run-title" id="{base}the-last-run">The last {esc(name)}</h2>'
             f'<p class="list-none">{not_shown(record)}</p></section>'
         )
     script = f'<script src="{up}assets/replay.js" defer></script>' if record.get("summary") or (record.get("of_tag") or {}).get("summary") else ""
     of_tag = record.get("of_tag")
     if not of_tag:
         title = f"Recorded {name}" if record.get("local") else f"The last {name}"
-        return view(site, record, up, title) + script
+        return view(site, record, up, title, base, file) + script
     made = record | of_tag | {"newer": None, "of_tag": None}
     tag = (made.get("summary") or {}).get("tag") or made["run"].get("branch") or ""
     buttons = (
-        ("", f"Latest {name}", started(record)),
-        (TAG_IDS, f"Latest tagged {name}", " · ".join(part for part in (esc(tag), started(made)) if part)),
+        (base, f"Latest {name}", started(record)),
+        (base + TAG_IDS, f"Latest tagged {name}", " · ".join(part for part in (esc(tag), started(made)) if part)),
     )
     switch = '<div class="run-switch" data-run-switch hidden role="group" aria-label="Which run is shown">' + "".join(
-        f'<button type="button" class="run-switch-btn" data-run-view="{ids}" aria-pressed="{"true" if not ids else "false"}">'
+        f'<button type="button" class="run-switch-btn" data-run-view="{ids}" aria-pressed="{"true" if ids == base else "false"}">'
         f"<strong>{esc(label)}</strong><span>{about}</span></button>"
         for ids, label, about in buttons
     ) + "</div>"
     return (
         switch
-        + f'<div class="run-view" data-run-view-of="">{view(site, record, up, f"The last {name}")}</div>'
-        + f'<div class="run-view" data-run-view-of="{TAG_IDS}">{view(site, made, up, f"The last tagged {name}", TAG_IDS)}</div>'
+        + f'<div class="run-view" data-run-view-of="{base}">{view(site, record, up, f"The last {name}", base, file)}</div>'
+        + f'<div class="run-view" data-run-view-of="{base}{TAG_IDS}">'
+        + f'{view(site, made, up, f"The last tagged {name}", base + TAG_IDS, file)}</div>'
         + script
     )
 
@@ -888,8 +908,9 @@ def direct_links(site, out):
     """Where the built site holds the plain address of a file it hands out only after the
     question: [(file of the site, address)]. Read from the built files, every page and every
     data file, so that a link written by hand into a page is found too."""
+    records = [site.last_run or {}, *(getattr(site, "named_runs", None) or {}).values()]
     addresses = {
-        asset["url"] for release in (site.last_run or {}).get("releases") or ()
+        asset["url"] for record in records for release in record.get("releases") or ()
         for asset in release.get("assets") or () if asset.get("url") and asked(site, asset)
     }
     found = []
