@@ -41,6 +41,59 @@ def options(**values) -> argparse.Namespace:
     return argparse.Namespace(**{**defaults, **values})
 
 
+class OlderPython(unittest.TestCase):
+    """The build, the export, the site and the records start on Python 3.12; the package is
+    for 3.14. ruff is told so (`[tool.ruff.per-file-target-version]`): it keeps the
+    parentheses of `except (A, B):` and reports the form without them."""
+
+    def test_ruff_reads_the_scripts_as_python_3_12(self):
+        import tomllib
+
+        ruff = tomllib.loads((REPOSITORY / "pyproject.toml").read_text())["tool"]["ruff"]
+        self.assertEqual(
+            ruff["per-file-target-version"],
+            {"scripts/**": "py312", "release-build-tests/**": "py312", "export-tests/**": "py312"},
+        )
+
+    def test_no_script_that_ruff_leaves_out_catches_two_errors_without_parentheses(self):
+        """ruff does not read the scripts its configuration leaves out, and they start on the
+        runner's own Python too. For them the clause is looked for here."""
+        import re
+        import tomllib
+
+        ruff = tomllib.loads((REPOSITORY / "pyproject.toml").read_text())["tool"]["ruff"]
+        left_out = [entry for entry in ruff["extend-exclude"] if entry.startswith("scripts/")]
+        files = sorted(
+            file
+            for entry in left_out
+            for file in (
+                (REPOSITORY / entry).rglob("*.py") if entry.endswith("/") else [REPOSITORY / entry]
+            )
+        )
+        self.assertGreater(len(files), 10)
+        clause = re.compile(r"^\s*except\s+[^(:\s][^:(]*,", re.MULTILINE)
+        for file in files:
+            found = clause.findall(file.read_text(encoding="utf-8"))
+            self.assertEqual(found, [], f"{file.name}: Python 3.12 can't read this clause")
+        self.assertTrue(clause.search("    except OSError, ValueError:\n"))
+        self.assertFalse(clause.search("    except (OSError, ValueError):\n"))
+        self.assertFalse(clause.search("    except OSError as error:\n"))
+
+    def test_the_build_script_is_read_by_python_3_12(self):
+        found = shutil.which("uv")
+        if not found:
+            self.skipTest("uv is not installed")
+        for script in ("build_release.py", "export_release.py"):
+            done = subprocess.run(
+                [found, "run", "--no-project", "--python", "3.12", "python", "-m", "py_compile"]
+                + [str(REPOSITORY / "scripts" / script)],
+                capture_output=True,
+                text=True,
+                env={k: v for k, v in __import__("os").environ.items() if k != "VIRTUAL_ENV"},
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+
+
 class Plan(unittest.TestCase):
     def test_a_build_takes_the_countries_factors_in_water_use_unless_it_is_told_otherwise(self):
         """A flow that names a country takes that country's factor in water use. In land use

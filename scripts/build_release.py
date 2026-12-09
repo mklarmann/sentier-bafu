@@ -61,7 +61,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from release_build import adapter, public_summary, release_manifest, run_summary, step_lines  # noqa: E402
+from release_build import (  # noqa: E402
+    adapter,
+    before_after_account,  # noqa: E402
+    public_summary,
+    release_manifest,
+    run_summary,
+    step_lines,
+)
 from release_build import layer as layer_file  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -75,6 +82,12 @@ LINKINGS = ("sentier-mappings", "brightway-flows")
 # The name under which a build of the second linking keeps the file it was linked through,
 # so that the comparison reads the same file (release_build/compare_builds.py)
 KEPT_FLOW_LINKS = "flow-links.csv"
+# What the comparison of two builds writes for the site, beside its own file
+# (scripts/runrecord/before_after.py)
+BEFORE_AFTER = "before-after.json"
+# and, for a run that also built contributions, the builds and the pairs that were compared
+# (scripts/runrecord/review.py)
+REVIEW = "review.json"
 NOTICE_SUFFIX = ".NOTICE.md"  # as `notice_of` in the installer's files.py
 FLOW_LINKS_NOTICE = FLOW_LINKS.with_name(FLOW_LINKS.name + NOTICE_SUFFIX)
 # Where sentier-importers' registry expects BAFU's release, below its data root
@@ -858,6 +871,8 @@ def compare(args: argparse.Namespace) -> int:
         *("python", str(HELPERS / "compare_builds.py")),
         *(str(args.baseline.resolve()), str(args.candidate.resolve())),
         *("--out", str(args.out.resolve())),
+        # what moved, dataset by dataset, in the format the site shows
+        *("--before-after", str(args.out.resolve().with_name(BEFORE_AFTER))),
     )
     done = subprocess.run(command, env={**os.environ, **project.env()})
     return done.returncode
@@ -953,6 +968,40 @@ def export_command(folder: Path, destination: Path) -> list[str] | None:
     if export.get("ecospold"):
         command += ["--ecospold", export["ecospold"]]
     return [*command, "--labels", export["labels"], "--out", str(destination)]
+
+
+def review_of(out: Path, provider: Path, patched: Path, contributions, summary: Path) -> bool:
+    """Write the review of a run that built contributions beside the patched copy: the builds,
+    what each contains and the pairs that were compared. Whether it was written: a run
+    without a contribution compared one pair, and its comparison says all there is."""
+
+    def read(path):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    builds = [
+        (
+            layer_file.step_id(layer).lower(),
+            read(
+                out / "contributions" / layer_file.step_id(layer).lower() / "build" / "build.json"
+            ),
+        )
+        for _, layer in contributions
+    ]
+    builds = [(name, record) for name, record in builds if record]
+    records = read(provider / "build.json"), read(patched / "build.json")
+    if not builds or not all(records):
+        return False
+    steps = {step["id"]: step for step in (read(summary) or {}).get("steps", [])}
+    try:
+        index = before_after_account.index(out, *records, builds, steps)
+        before_after_account.review.write(index, out / REVIEW)
+    except (ValueError, KeyError) as error:
+        print(f"The review of the run's builds was not written: {error}")
+        return False
+    return True
 
 
 def set_aside(keep: dict[str, Path], results: Path) -> list[str]:
@@ -1175,6 +1224,7 @@ def release(args: argparse.Namespace) -> int:
         "provider-audit.json": provider / "audit" / "audit.json",
         "patched-audit.json": patched / "audit" / "audit.json",
         "comparison.json": out / "comparison.json",
+        BEFORE_AFTER: out / BEFORE_AFTER,
         "exports-manifest.json": out / "exports" / "patched" / "manifest.json",
     }
     for _, contribution in contributions:
@@ -1182,7 +1232,10 @@ def release(args: argparse.Namespace) -> int:
         folder = out / "contributions" / name
         keep[f"{name}-audit.json"] = folder / "build" / "audit" / "audit.json"
         keep[f"{name}-comparison.json"] = folder / "comparison.json"
+        keep[f"{name}-{BEFORE_AFTER}"] = folder / BEFORE_AFTER
         keep[f"{name}-exports-manifest.json"] = folder / "exports" / "manifest.json"
+    if review_of(out, provider, patched, contributions, summary):
+        keep[REVIEW] = out / REVIEW
     held_back = set_aside(keep, results)
     (out / "release.json").write_text(
         json.dumps({"status": data["status"], "steps": steps}, indent=2) + "\n"

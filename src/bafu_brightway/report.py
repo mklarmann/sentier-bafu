@@ -40,6 +40,9 @@ class Coverage:
     # country, with the country's factor in water use (``located.BY_DEFAULT``), or, with
     # ``located_everywhere``, in every method that has one
     flows_located: int = 0
+    # per method, how many flows of a country take that country's own factor in it, sorted by
+    # method id: the methods in which naming a country can move a score, and no other
+    located_by_method: tuple[tuple[str, int], ...] = ()
     # linked flows that name a country for which none of those methods has a factor of that
     # country: they keep the factor without a location
     flows_named_without: int = 0
@@ -73,6 +76,11 @@ def render(cov: Coverage) -> str:
             f"  {cov.flows_located} of the linked flows name a country and take that country's "
             f"factor {where}"
         ]
+        if cov.located_by_method:
+            located_lines.append(
+                "  a country's own factor in: "
+                + ", ".join(f"{method} ({n})" for method, n in cov.located_by_method)
+            )
     if cov.flows_named_without:
         located_lines.append(
             f"  {cov.flows_named_without} of the linked flows name a country for which {which} "
