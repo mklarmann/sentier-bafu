@@ -16,6 +16,7 @@ sys.path.insert(0, str(REPOSITORY / "scripts"))
 from release_build import compare_builds as compare  # noqa: E402
 
 HAS_PANDAS = importlib.util.find_spec("pandas") is not None
+HAS_INSTALLER = importlib.util.find_spec("sentier_brightway") is not None
 AMOUNT = "0001-strawberry-polyethylene-disposal"
 LOCATION = "0002-supplier-locations"
 NAMES = "0007-flow-names"
@@ -544,6 +545,46 @@ class Published(unittest.TestCase):
             result["within_1_percent"]["energy"], {"baseline": 97.75, "candidate": 11.56}
         )
         self.assertEqual(result["not_joined"], {"baseline": 1, "candidate": 1})
+
+
+@unittest.skipUnless(HAS_INSTALLER, "needs the brightway extra")
+class InstalledAgain(unittest.TestCase):
+    """The comparison assembles a build's links again with the options the build recorded,
+    so it must read the factors of countries as the build took them."""
+
+    def options_read(self, install: dict | None) -> tuple[bool, bool]:
+        import tempfile
+        from types import SimpleNamespace
+        from unittest import mock
+
+        import bafu_brightway
+
+        record = {"databases": {"inventory": "bafu-2026"}, "patched": False}
+        if install is not None:
+            record["install"] = install
+        nothing = SimpleNamespace(links={}, methods=(), biosphere={})
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / "build.json").write_text(json.dumps(record))
+            with mock.patch.object(bafu_brightway, "assemble", return_value=nothing) as assemble:
+                compare.installed(Path(temp))
+        given = assemble.call_args.kwargs
+        return given["include_located"], given["located_everywhere"]
+
+    def test_a_build_is_assembled_again_with_the_methods_it_took_the_countries_factors_in(self):
+        self.assertEqual(
+            self.options_read({"located": True, "located_everywhere": False}), (True, False)
+        )
+        self.assertEqual(
+            self.options_read({"located": True, "located_everywhere": True}), (True, True)
+        )
+        self.assertEqual(self.options_read({"located": False}), (False, False))
+
+    def test_a_record_written_before_water_use_was_the_default_means_every_method(self):
+        """From 15 November to 2 December 2026 a build that took the countries' factors
+        took them in every method that has one, and recorded only `located`."""
+        self.assertEqual(self.options_read({"located": True}), (True, True))
+        # and before 15 November 2026 nothing was recorded, and no flow took one
+        self.assertEqual(self.options_read(None), (False, False))
 
 
 if __name__ == "__main__":
