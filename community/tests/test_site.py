@@ -456,7 +456,7 @@ class SiteTests(unittest.TestCase):
                       "apply the corrections", "Together", "next release", "promise", " will "):
             self.assertNotIn(claim, text)
         self.assertIn("verify each other's findings and report them to BAFU", text)
-        self.assertIn("The aim is a better database for everyone. BAFU decides what it changes.", text)
+        self.assertIn("report them to BAFU. BAFU decides what it changes.", text)
         # Each thing is said once.
         self.assertEqual(text.count("BAFU decides what it changes"), 1)
         self.assertEqual(text.count("A different result is as useful as the same one"), 1)
