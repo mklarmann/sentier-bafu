@@ -2,7 +2,7 @@
 
 # BAFU inventory database: community findings
 
-This workspace collects measured findings on the BAFU/UVEK life-cycle inventory database as feedback to BAFU, the Swiss Federal Office for the Environment (FOEN), which decides what it changes. People who work with the database record here what they measure in BAFU's data, and a second person is asked to repeat each measurement.
+This workspace collects measured findings on the BAFU life-cycle inventory database as feedback to BAFU, the Swiss Federal Office for the Environment (FOEN), which decides what it changes. People who work with the database record here what they measure in BAFU's data, and a second person is asked to repeat each measurement.
 
 Beside the findings, this workspace holds contributions (mappings, models and variants, which keep their own name) and community patches for users who need a change now.
 
