@@ -1,4 +1,4 @@
-# Apply and test BAFU/UVEK contribution layers
+# Apply and test BAFU contribution layers
 
 ## Pin and retain the baseline
 

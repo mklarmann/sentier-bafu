@@ -2,7 +2,7 @@
 
 This page shows what was reported to BAFU, what BAFU answered, and what is resolved. Feedback to BAFU is the main purpose of this workspace.
 
-BAFU, the Swiss Federal Office for the Environment (FOEN), publishes the BAFU/UVEK life-cycle inventory database and decides what it changes. Nothing on this site promises that BAFU will change its data.
+BAFU, the Swiss Federal Office for the Environment (FOEN), publishes the BAFU life-cycle inventory database and decides what it changes. Nothing on this site promises that BAFU will change its data.
 
 <!-- generated: feedback-lists -->
 

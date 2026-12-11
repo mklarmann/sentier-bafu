@@ -1,12 +1,6 @@
 {
-  "dataset": "BAFU/UVEK",
+  "dataset": "BAFU",
   "provider": "BAFU",
-  "index": {
-    "color": "#3e5c76",
-    "dark": "#2e4558",
-    "soft": "#849aae",
-    "tint": "#dce3e9"
-  },
   "releases": [
     {
       "id": "2025-v2",
@@ -57,9 +51,9 @@
   "repository": "https://github.com/sentier-dev/sentier-bafu",
   "site_url": "https://sentier-dev.github.io/sentier-bafu/",
   "source_ref": "main",
-  "home_title": "BAFU/UVEK inventory database: community findings · Sentier",
-  "title_suffix": "BAFU/UVEK findings · Sentier",
-  "description": "Users of the BAFU/UVEK life-cycle inventory database record measured findings here, repeat each other's measurements and report them to BAFU.",
+  "home_title": "BAFU inventory database: community findings · Sentier",
+  "title_suffix": "BAFU findings · Sentier",
+  "description": "Users of the BAFU life-cycle inventory database record measured findings here, repeat each other's measurements and report them to BAFU.",
   "sibling_name": "AGRIBALYSE preview",
   "sibling_url": "https://mklarmann.github.io/sentier-agribalyse/",
   "nav": [

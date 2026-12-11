@@ -1,8 +1,8 @@
 """The index colour of a dataset's site: what tells one Sentier dataset site from another.
 
 Every Sentier dataset site has the same frame: the logo, the paper, the type. One colour of
-its own marks which dataset a reader is on: a band over the masthead, the current item of the
-navigation, headings, links, buttons, the focus ring, and the one dark surface of the site.
+its own marks which dataset a reader is on: the current item of the navigation, headings,
+links, buttons, the focus ring, and the one dark surface of the site.
 
 site/config.json sets it under "index": one colour, or the colour with the three that go
 with it.
@@ -32,8 +32,8 @@ import colorsys
 import re
 
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
-PAPER, SURFACE, WHITE, BLACK = "#f0eee1", "#fbfaf5", "#ffffff", "#000000"
-ON = "#f0eee1"                       # the text of the dark surface
+PAPER, SURFACE, WHITE, BLACK = "#f0ebe1", "#ffffff", "#ffffff", "#000000"
+ON = "#f0ebe1"                       # the text of the dark surface
 KEYS = ("color", "dark", "tint", "soft")
 SIGNAL_HUES = (345.0, 60.0)          # from red-brown through amber, in degrees
 GREY_BELOW = 0.12                    # a colour this weak has no hue to mistake
