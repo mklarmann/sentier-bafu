@@ -5,7 +5,7 @@
 - Public source or authorized summary:
 - Observation versus hypothesis:
 - Background, LCIA method, functional unit, allocation, location and boundary:
-- Reproduction and intended improvement:
+- Reproduction and proposed change:
 - Existing implementation / candidate layer:
 - Partner positions, alternatives and dissent:
 - Missing inputs or checks:

@@ -1,7 +1,7 @@
 # sentier-bafu
 
-A community space for using, testing and improving BAFU/UVEK inventories and
-returning evidenced recommendations to the dataset provider.
+A community space for using and testing the BAFU/UVEK inventories and for
+reporting evidenced findings to BAFU, which decides what it changes.
 
 ## Language
 

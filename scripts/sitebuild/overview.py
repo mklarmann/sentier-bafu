@@ -42,7 +42,7 @@ def overview(site):
         f'<section class="wrap hero"><p class="eyebrow">{d} life-cycle inventory database</p>'
         f"<h1>Feedback on {p}'s inventory data, from the people who use it</h1>"
         f'<p class="lead">Users of the {d} life-cycle inventory database record here what they find in the data, check '
-        f"each other's measurements and report the findings to {p}. The aim is a better database for everyone. "
+        f"each other's measurements and report the findings to {p}. "
         f"{p} decides what it changes.</p>"
         f'<div class="actions"><a class="button primary" href="findings.html">See the findings</a></div>'
         f"{shell.lookup(site)}</section>"
