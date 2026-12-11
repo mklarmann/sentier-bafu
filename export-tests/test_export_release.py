@@ -29,6 +29,9 @@ INVENTORY, FLOWS = synthetic.INVENTORY, synthetic.FLOWS
 
 
 def path(folder, manifest, kind):
+    """Where a format's file is: among the files, or set aside when the format is held back."""
+    if kind in manifest.get("held_back", {}):
+        return folder / step.HELD_FOLDER / manifest["held_back"][kind]["name"]
     return folder / manifest["files"][kind]["name"]
 
 
@@ -42,13 +45,21 @@ def close(a, b):
 # --- Written, read back, the same ----------------------------------------------------
 
 
+def fine(manifest, kind):
+    """Whether a format came out as it should: completed and read back without a difference."""
+    return manifest["formats"][kind]["status"] == "completed" and manifest["checks"][kind]["passed"]
+
+
 def test_every_export_reads_back_and_matches_the_database(base):
     manifest, out, _ = base
-    assert {kind: check["problems"] for kind, check in manifest["checks"].items()} == {
-        "brightway": [],
-        "openlca": [],
-        "ilcd": [],
-        "simapro": [],
+    problems = {kind: check["problems"] for kind, check in manifest["checks"].items()}
+    assert problems == {kind: [] for kind in step.FORMATS}
+    assert step.HELD_BACK == {} and manifest["held_back"] == {}
+    assert {kind: check["depth"] for kind, check in manifest["checks"].items()} == {
+        "brightway": "compared",
+        "openlca": "compared",
+        "ilcd": "compared",
+        "simapro": "compared",
     }
     assert manifest["status"] == "completed"
     assert manifest["counts"] == {
@@ -68,6 +79,56 @@ def test_every_export_reads_back_and_matches_the_database(base):
     assert set(manifest["formats"]["simapro"]["seconds"]) == {"write", "read back"}
 
 
+@pytest.fixture
+def holding(monkeypatch):
+    """A list as it stood while the writers had their defects: no format is on it now."""
+    monkeypatch.setattr(step, "HELD_BACK", {"openlca": "A defect.", "ilcd": "Only counted."})
+    fixes = {"openlca": ("writer-a", "https://a.test/1"), "ilcd": ("writer-b", "https://b.test/2")}
+    monkeypatch.setattr(step, "HELD_BACK_FIX", fixes)
+    monkeypatch.setattr(step, "DEPTH", {"ilcd": "counted"})
+
+
+def test_a_held_back_format_is_set_aside_with_its_reason(holding, tmp_path):
+    file = tmp_path / "a-openlca.zip"
+    file.write_text("x")
+    files, checks = {"openlca": file}, {"openlca": ["one difference"]}
+    formats = {"openlca": {"status": "failed", "stage": "read back", "seconds": {}}}
+    held = step.hold_back(formats, checks, files, tmp_path, {"writer-a": "1.0"})
+    assert held == {
+        "openlca": "A defect. The correction is proposed in https://a.test/1; "
+        "this build's writer is writer-a 1.0."
+    }
+    assert formats["openlca"]["status"] == "held back"
+    assert formats["openlca"]["error"] == "1 difference(s) from the database"
+    assert files["openlca"] == tmp_path / step.HELD_FOLDER / file.name and not file.exists()
+
+
+def test_a_format_held_back_without_a_reason_left_fails_the_step(holding, tmp_path):
+    """The list is strict: a format whose read-back compares every exchange and finds
+    nothing is not held back any longer, and the step says so instead of going on."""
+    files = {"openlca": tmp_path / "a-openlca.zip", "ilcd": tmp_path / "a-ilcd.zip"}
+    for file in files.values():
+        file.write_text("x")
+    formats = {kind: {"status": "completed", "seconds": {}} for kind in files}
+    checks = {"openlca": [], "ilcd": []}
+    held = step.hold_back(formats, checks, files, tmp_path)
+    # openLCA is compared exchange by exchange: no difference left, so no reason to hold it.
+    assert (formats["openlca"]["status"], formats["openlca"]["stage"]) == ("failed", "held back")
+    assert "take it off HELD_BACK" in formats["openlca"]["error"] and checks["openlca"]
+    assert files["openlca"].parent == tmp_path, "it stays where it was"
+    # ILCD is only counted: it stays held back however clean the count is.
+    assert held == {"ilcd": step.held_reason("ilcd", {})}
+    assert held["ilcd"] == f"{step.HELD_BACK['ilcd']} The correction is proposed in " + (
+        f"{step.HELD_BACK_FIX['ilcd'][1]}."
+    )
+    assert files["ilcd"].parent.name == step.HELD_FOLDER
+    # A format that failed before its read-back is a failure, held back or not.
+    formats = {"openlca": {"status": "failed", "stage": "write", "error": "no unit"}}
+    files["openlca"].write_text("x")
+    assert step.hold_back(formats, {"openlca": ["write stopped"]}, files, tmp_path) == {}
+    assert formats["openlca"]["status"] == "failed"
+
+
 def test_manifest_holds_release_credit_label_tools_and_checksums(base):
     manifest, out, _ = base
     assert manifest["label"] == "Modified Data"
@@ -82,7 +143,9 @@ def test_manifest_holds_release_credit_label_tools_and_checksums(base):
         assert step.sha256(out / entry["name"]) == entry["sha256"]
         assert (out / entry["name"]).stat().st_size == entry["bytes"]
     listed = dict(line.split("  ")[::-1] for line in (out / "SHA256SUMS").read_text().splitlines())
-    assert listed == {p.name: step.sha256(p) for p in out.iterdir() if p.name != "SHA256SUMS"}
+    assert listed == {
+        p.name: step.sha256(p) for p in out.iterdir() if p.is_file() and p.name != "SHA256SUMS"
+    }
 
 
 def test_record_of_modifications_travels_with_the_files(base):
@@ -200,7 +263,7 @@ def contribution(tmp_path_factory):
 def test_a_contributions_export_says_whose_database_it_is(contribution):
     manifest, out = contribution
     assert manifest["status"] == "completed"
-    assert all(check["passed"] for check in manifest["checks"].values())
+    assert all(fine(manifest, kind) for kind in manifest["checks"])
     statement = manifest["statement"]
     assert (
         "This is the database synthetic-v1-c900-other-flour of contribution C900 "
@@ -603,7 +666,9 @@ def test_unit_without_a_label_fails_the_openlca_formats_and_leaves_the_others(tm
     # The Brightway package and the SimaPro file are written and read back all the same.
     for kind in ("brightway", "simapro"):
         assert manifest["formats"][kind]["status"] == "completed"
-        assert manifest["checks"][kind] == {"passed": True, "problems": [], "total": 0}
+        assert manifest["checks"][kind] == {
+            "passed": True, "problems": [], "total": 0, "depth": "compared"
+        }  # fmt: skip
         assert (out / manifest["files"][kind]["name"]).is_file()
 
 
@@ -836,6 +901,9 @@ def test_compartments_of_the_build_go_to_their_simapro_section(tmp_path):
         ("waste heat | heat-2", "Emissions to air", "", "MJ", 6.5),
         ("Uranium alpha", "Emissions to water", "river", "kBq", 7.5),
         ("Noise, road", "Non material emissions", "unspecified", "km", 8.5),
+        # a biotic resource goes with the raw materials; without its block in the table of
+        # labels the export stops, because the writer would put it under air
+        ("wood, standing", "Resources", "", "m3", 9.5),
     }
     assert manifest["simapro"]["flows_named_with_their_code"] == 2
     # openLCA keeps the compartment as the database has it, and each flow its own id.
@@ -880,8 +948,7 @@ def test_compartment_that_no_table_names_fails_simapro_and_leaves_the_others(tmp
     )
     assert not list(out.glob("*.csv"))
     for kind in ("brightway", "openlca", "ilcd"):
-        assert manifest["formats"][kind]["status"] == "completed"
-        assert manifest["checks"][kind]["passed"]
+        assert fine(manifest, kind), kind
 
 
 def test_a_letter_the_simapro_file_lacks_is_spelled_out_and_read_back(tmp_path):
@@ -917,6 +984,22 @@ def test_the_writer_alone_writes_a_question_mark_and_the_check_says_so(tmp_path)
     assert f"{(INVENTORY, 'heat')}: elementary flows differ from the database" in problems
 
 
+def test_a_spelled_out_name_that_another_flow_has_fails_simapro_and_leaves_the_others(tmp_path):
+    """`α-HCH` is written `alpha-HCH`. Beside a flow that is named `alpha-HCH` in the same
+    compartment the file could not be mapped back, so the SimaPro file is not written."""
+    manifest, out, _ = export(tmp_path, synthetic.with_a_spelled_out_name_that_is_taken)
+    assert manifest["status"] == "failed"
+    entry = manifest["formats"]["simapro"]
+    assert (entry["status"], entry["stage"]) == ("failed", "write")
+    assert "1 elementary flow(s) would be written under a name that another flow" in entry["error"]
+    assert "'α-hexachlorocyclohexane' as 'alpha-hexachlorocyclohexane'" in entry["error"]
+    assert not list(out.glob("*.csv"))
+    for kind in ("brightway", "openlca", "ilcd"):
+        assert fine(manifest, kind), kind
+    # two flows of one name that no rule rewrote still carry their code, and stay two
+    # (test_compartments_of_the_build_go_to_their_simapro_section)
+
+
 def test_a_name_that_no_rule_writes_fails_simapro_and_leaves_the_others(tmp_path):
     manifest, out, _ = export(tmp_path, synthetic.with_a_name_no_rule_writes)
     assert manifest["status"] == "failed"
@@ -926,7 +1009,7 @@ def test_a_name_that_no_rule_writes_fails_simapro_and_leaves_the_others(tmp_path
     assert "'Snow ☃, made up' (U+2603)" in entry["error"]
     assert not list(out.glob("*.csv"))
     for kind in ("brightway", "openlca", "ilcd"):
-        assert manifest["formats"][kind]["status"] == "completed"
+        assert fine(manifest, kind), kind
 
 
 def test_a_text_is_written_as_the_simapro_file_can_hold_it():
@@ -952,10 +1035,9 @@ def test_co_product_is_refused_by_simapro_linked_naming_and_the_other_formats_co
     assert manifest["checks"]["simapro"]["problems"][0].startswith("write stopped: ValueError")
     assert "simapro" not in manifest["files"] and not list(out.glob("*.csv"))
     for kind in ("brightway", "openlca", "ilcd"):
-        assert manifest["formats"][kind]["status"] == "completed"
-        assert manifest["checks"][kind]["passed"]
+        assert fine(manifest, kind), kind
     listed = {line.split("  ")[1] for line in (out / "SHA256SUMS").read_text().splitlines()}
-    assert listed == {p.name for p in out.iterdir()} - {"SHA256SUMS"}
+    assert listed == {p.name for p in out.iterdir() if p.is_file()} - {"SHA256SUMS"}
 
 
 def test_co_product_is_written_as_an_allocated_output_not_as_a_credit(tmp_path):
@@ -1140,8 +1222,8 @@ def _arguments(tmp_path, *more):
 def test_command_writes_the_exports_and_reports_the_read_back(tmp_path, capsys):
     step.main(_arguments(tmp_path, "--source-sha256", "cd" * 32, "--name", "demo"))
     output = capsys.readouterr().out
-    assert "openlca: read back and matches" in output
-    assert "simapro: read back and matches" in output
+    for kind in ("openlca", "ilcd", "simapro"):
+        assert f"{kind}: read back and matches" in output
     assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [
         "MODIFICATIONS.json",
         "MODIFICATIONS.md",
@@ -1275,7 +1357,9 @@ def test_the_patched_files_are_packed_as_ecospold_v1_and_read_back(ecospold):
     assert manifest["status"] == "completed"
     assert manifest["formats"]["ecospold1"]["status"] == "completed"
     assert set(manifest["formats"]["ecospold1"]["seconds"]) == {"write", "read back"}
-    assert manifest["checks"]["ecospold1"] == {"passed": True, "problems": [], "total": 0}
+    assert manifest["checks"]["ecospold1"] == {
+        "passed": True, "problems": [], "total": 0, "depth": "compared"
+    }  # fmt: skip
     assert list(manifest["formats"]) == ["brightway", "openlca", "ilcd", "simapro", "ecospold1"]
     archive = path(out, manifest, "ecospold1")
     assert archive.name == "synthetic-2026-v1-patched-ecospold1.zip"
@@ -1337,7 +1421,7 @@ def test_files_that_are_not_the_ones_of_the_patch_run_fail_ecospold_and_leave_th
     assert not manifest["checks"]["ecospold1"]["passed"]
     assert "ecospold1" not in manifest["files"] and not list(out.glob("*ecospold*"))
     for kind in ("brightway", "openlca", "ilcd", "simapro"):
-        assert manifest["formats"][kind]["status"] == "completed"
+        assert fine(manifest, kind), kind
 
 
 def test_an_ecospold_archive_without_the_label_is_found_out(tmp_path, monkeypatch):

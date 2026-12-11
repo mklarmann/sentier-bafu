@@ -23,7 +23,7 @@ Or on its own, on a database that `build_release.py build` wrote. The build's `b
 names everything the step needs under `export`:
 
 ```sh
-uv run --python 3.12 scripts/export_release.py \
+uv run --locked --python 3.12 scripts/export_release.py \
     --brightway-dir output/patched/brightway --project bafu-2026-v1-patched \
     --database bafu-2026-v1-patched --database ef-3.1-biosphere \
     --database bafu-2026-v1-patched-residual \
@@ -34,6 +34,14 @@ uv run --python 3.12 scripts/export_release.py \
 
 Add `--ecospold output/patched/release`, the folder the patch run wrote, to get the
 ecoSpold v1 archive too. The whole path always does, for the patched copy.
+
+The script names its requirements at its top, and `scripts/export_release.py.lock` pins them
+with everything they pull in. `--locked` uses exactly those versions and stops when the lock
+no longer fits the requirements. After changing a requirement, write the lock again:
+
+```sh
+uv lock --script scripts/export_release.py --python 3.12
+```
 
 `--brightway-dir` is required: the step reads only the Brightway folder you name and never
 the projects in the default location. The output folder must be new or empty. `--summary`
@@ -50,8 +58,27 @@ anything:
 - exchanges that point at a database you did not name (the writers would drop the rows).
 
 A build with a tag keeps the export files under its tag on GitHub, beside its manifest, with
-BAFU's terms at the top of the tag's notes. The site offers each file only after asking the
-reader to accept those terms. A build without a tag keeps no export file.
+BAFU's terms at the top of the tag's notes. The site asks the reader to accept those terms
+before it links a file. That question is a notice in the page, not a gate: the tag's page on
+GitHub lists the same files, and each downloads there, or by its address, without a question.
+A build without a tag keeps no export file. A format that is held back (`HELD_BACK` in
+`scripts/export_release.py`: today none, see below) is written and read back in every build
+and is not among the files a tag keeps.
+
+## The direction of an exchange, and formats that are held back
+
+Brightway has one exchange type for emissions and for resources, and neither that type nor
+the sign of an amount says whether a flow enters or leaves a dataset. The inventory states
+it. The installer's step here keeps it on every exchange as `source_direction`
+(`bafu_brightway.build`), `scripts/release_build/interchange_rows.py` writes it into the
+openLCA and ILCD files, and the read-back of both compares every exchange with it: flow,
+amount, unit, supplier and direction. An inventory without the directions stops the export.
+
+No format is held back today. The list is `HELD_BACK` in `scripts/export_release.py`: a
+format on it is written and read back in every build, its file is set aside in `held-back/`,
+the manifest lists it under `held_back` with the reason and not under `files`, and a tag does
+not keep it. The list is strict. A format on it whose read-back compares every exchange and
+finds no difference fails the step, with the words to take it off the list.
 
 ## What it writes
 
@@ -59,7 +86,7 @@ reader to accept those terms. A build without a tag keeps no export file.
 |---|---|---|
 | `<name>.bw2package` | Brightway | `bw2io.BW2Package.import_file(path)` |
 | `<name>-openlca.zip` | openLCA | its JSON-LD import |
-| `<name>-ilcd.zip` | ILCD readers | written by the same call; counted, not compared |
+| `<name>-ilcd.zip` | ILCD readers | written by the same call |
 | `<name>-simapro.csv` | SimaPro | its CSV import |
 | `<name>-ecospold1.zip` | readers of ecoSpold v1, BAFU's own format | an EcoSpold 1 import; `bafu-fixes` reads the files too |
 | `MODIFICATIONS.md`, `MODIFICATIONS.json` | everyone | the record of modifications |
@@ -69,7 +96,7 @@ The Brightway file is a `.bw2package` because it installs the datasets, with nam
 metadata, into a Brightway project of the user's choice (tested with bw2data 4.8), and
 because the two other writers read exactly this file: all three exports come from one
 checksummed source. It does not replace the `registry/` and `bw_package/` files that
-the installer's `sentier-brightway files` writes for calculating without a project.
+`bafu-brightway files` writes for calculating without a project.
 
 ## Where the provenance is
 
@@ -140,7 +167,9 @@ is another form of one the encoding has is written as that one ("CO₂" is "CO2"
 manifest lists each flow written so (`simapro.flows_with_a_letter_spelled_out`). A character
 that no rule writes fails the SimaPro format with the flow's name. No flow of BAFU:2026 v1
 needs this under the build's own linking; under the second linking one does. The other
-formats hold every name as the database has it.
+formats hold every name as the database has it. A name that is spelled out
+and is then the name of another flow in the same compartment (`α-HCH` beside `alpha-HCH`)
+stops the SimaPro export: the file could not be mapped back to the database.
 
 **Flows in use.** The build's flow databases hold 93,154 elementary flows; the inventory
 uses 1,927. The openLCA, ILCD and SimaPro files hold the flows in use. The Brightway
@@ -195,8 +224,8 @@ datasets, 420,063 exchanges, 1,927 elementary flows in use):
 | File | Size | Read back |
 |---|---:|---|
 | `bafu-2026-v1-patched.bw2package` | 16.1 MB | every node of the three databases equal to the database; credit and label in the metadata |
-| `bafu-2026-v1-patched-openlca.zip` | 48.3 MB | 11,947 processes and 13,874 flows; every exchange with its flow, unit, provider and amount; credit and label in every process |
-| `bafu-2026-v1-patched-ilcd.zip` | 54.8 MB | 11,947 process datasets counted; the credit and the label searched in each. Not compared exchange by exchange |
+| `bafu-2026-v1-patched-openlca.zip` | 48.3 MB | 11,947 processes and 13,874 flows; every exchange with its flow, unit, provider and amount; credit and label in every process. In that run the direction of an exchange was not yet compared; since 18 November 2026 it is |
+| `bafu-2026-v1-patched-ilcd.zip` | 54.8 MB | 11,947 process datasets counted; the credit and the label searched in each. Since 18 November 2026 every exchange is compared too |
 | `bafu-2026-v1-patched-simapro.csv` | 50.9 MB | 11,947 processes; 114,291 input rows, each resolving to one product; 293,747 elementary rows with section, name, subcompartment, unit and amount |
 | `bafu-2026-v1-patched-ecospold1.zip` | 46.8 MB | 11,947 files, one for every dataset of the database; each valid EcoSpold 1, with the label and the credit; with those taken off, each equal to the file the patch run wrote (267 MB in all, fingerprint `f08a6b23…0978`) |
 | `MODIFICATIONS.json`, `MODIFICATIONS.md` | 4.3 MB, 19 kB | |
@@ -217,7 +246,6 @@ Read these before relying on a file. Each is pinned by a test in `export-tests/`
   subcompartments. They do not merge with EF 3.1 or with a tool's reference flows.
 - **Units and flow properties are the file's own**, with minted ids. Imported into an
   openLCA database that has reference data, they sit beside it.
-- **Every elementary exchange is written as an input** in the JSON-LD, emissions too.
 - **An activity with a second product** is written as an allocated co-product, where
   Brightway credits the second product against its other producer. Scores differ. The
   BAFU:2026 v1 files have none: every dataset has one reference product and no co-product.

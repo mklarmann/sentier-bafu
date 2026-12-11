@@ -9,6 +9,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -41,14 +42,35 @@ def options(**values) -> argparse.Namespace:
 
 
 class OlderPython(unittest.TestCase):
-    """The build and the export start on Python 3.12, and the formatter writes for 3.14."""
+    """The build, the export, the site and the records start on Python 3.12; the package is
+    for 3.14. ruff is told so (`[tool.ruff.per-file-target-version]`): it keeps the
+    parentheses of `except (A, B):` and reports the form without them."""
 
-    def test_no_script_catches_two_errors_without_parentheses(self):
+    def test_ruff_reads_the_scripts_as_python_3_12(self):
+        import tomllib
+
+        ruff = tomllib.loads((REPOSITORY / "pyproject.toml").read_text())["tool"]["ruff"]
+        self.assertEqual(
+            ruff["per-file-target-version"],
+            {"scripts/**": "py312", "release-build-tests/**": "py312", "export-tests/**": "py312"},
+        )
+
+    def test_no_script_that_ruff_leaves_out_catches_two_errors_without_parentheses(self):
+        """ruff does not read the scripts its configuration leaves out, and they start on the
+        runner's own Python too. For them the clause is looked for here."""
         import re
+        import tomllib
 
-        # every script: the site's and the records' start with the runner's own Python too
-        files = sorted((REPOSITORY / "scripts").rglob("*.py"))
-        self.assertGreater(len(files), 40)
+        ruff = tomllib.loads((REPOSITORY / "pyproject.toml").read_text())["tool"]["ruff"]
+        left_out = [entry for entry in ruff["extend-exclude"] if entry.startswith("scripts/")]
+        files = sorted(
+            file
+            for entry in left_out
+            for file in (
+                (REPOSITORY / entry).rglob("*.py") if entry.endswith("/") else [REPOSITORY / entry]
+            )
+        )
+        self.assertGreater(len(files), 10)
         clause = re.compile(r"^\s*except\s+[^(:\s][^:(]*,", re.MULTILINE)
         for file in files:
             found = clause.findall(file.read_text(encoding="utf-8"))
@@ -73,6 +95,60 @@ class OlderPython(unittest.TestCase):
 
 
 class Plan(unittest.TestCase):
+    def test_a_build_takes_the_countries_factors_in_water_use_unless_it_is_told_otherwise(self):
+        """A flow that names a country takes that country's factor in water use. In land use
+        that is further from BAFU's published results, and the reading is to be settled with
+        BAFU first: every method is a switch, and so is none."""
+        for given in (options(), options(skip_located=False, located_in_every_method=False)):
+            paths = build_release.plan(given)
+            self.assertEqual((paths["located"], paths["located_everywhere"]), (True, False))
+            self.assertEqual(build_release.located_options(paths), [])
+            self.assertEqual(paths["label"], "patched copy (community patches applied)")
+        for no_patches, said in (
+            (False, "patched copy (community patches applied), the world's factors"),
+            (True, "provider release, the world's factors"),
+        ):
+            paths = build_release.plan(options(no_patches=no_patches, skip_located=True))
+            self.assertEqual((paths["located"], paths["located_everywhere"]), (False, False))
+            self.assertEqual(build_release.located_options(paths), ["--skip-located"])
+            self.assertEqual(paths["label"], said)
+        paths = build_release.plan(options(no_patches=True, located_in_every_method=True))
+        self.assertEqual((paths["located"], paths["located_everywhere"]), (True, True))
+        self.assertEqual(build_release.located_options(paths), ["--located-in-every-method"])
+        self.assertEqual(paths["label"], "provider release, the countries' factors in every method")
+        with self.assertRaises(build_release.BuildError):
+            build_release.plan(options(skip_located=True, located_in_every_method=True))
+
+        parser = build_release.arguments()
+        for switch, field in (
+            ("--skip-located", "skip_located"),
+            ("--located-in-every-method", "located_in_every_method"),
+        ):
+            build = parser.parse_args(["build", "release", "out", switch])
+            whole = parser.parse_args(["release", "release", "out", switch])
+            self.assertTrue(getattr(build, field) and getattr(whole, field))
+        whole = parser.parse_args(["release", "release", "out"])
+        self.assertFalse(whole.skip_located or whole.located_in_every_method)
+        for command in ("build", "release"):
+            with (
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                parser.parse_args(
+                    [command, "release", "out", "--skip-located", "--located-in-every-method"]
+                )
+        # the whole path hands the switches to both builds, and a build to the installer,
+        # and the record says which was used
+        source = (REPOSITORY / "scripts" / "build_release.py").read_text()
+        self.assertIn('options += ["--skip-located"] if args.skip_located else []', source)
+        self.assertIn(
+            'options += ["--located-in-every-method"] if args.located_in_every_method else []',
+            source,
+        )
+        self.assertEqual(source.count("*located_options(paths),"), 2)
+        self.assertIn('"located": paths["located"],', source)
+        self.assertIn('"located_everywhere": paths["located_everywhere"],', source)
+
     def test_a_patched_build_is_named_as_patched(self):
         paths = build_release.plan(options())
         self.assertTrue(paths["patched"])
@@ -168,14 +244,20 @@ class Pins(unittest.TestCase):
         import tomllib
 
         project = tomllib.loads((build_release.REPOSITORY / "pyproject.toml").read_text())
-        # one project and one lock: the installer is the second package of the distribution,
-        # behind the extra the build asks for, and no pin names it
-        self.assertIn("sentier_brightway", project["tool"]["uv"]["build-backend"]["module-name"])
-        self.assertIn(build_release.Project.extra, project["project"]["optional-dependencies"])
-        self.assertEqual(
-            project["project"]["scripts"]["sentier-brightway"], "sentier_brightway.cli:main"
-        )
-        package = build_release.REPOSITORY / "src" / "sentier_brightway"
+        # one project and one lock. The installer is sentier-brightway, a dependency of the
+        # extra the build asks for, pinned by commit; this repository ships no copy of it,
+        # neither its package nor its command. What the build adds is a package of its own.
+        modules = project["tool"]["uv"]["build-backend"]["module-name"]
+        self.assertEqual(modules, ["bafu_community_fixes", "bafu_brightway"])
+        extra = project["project"]["optional-dependencies"][build_release.Project.extra]
+        pinned = [line for line in extra if line.startswith("sentier-brightway @ ")]
+        self.assertEqual(len(pinned), 1)
+        self.assertRegex(pinned[0], r"sentier-dev/sentier-brightway@[0-9a-f]{40}$")
+        scripts = project["project"]["scripts"]
+        self.assertNotIn("sentier-brightway", scripts)
+        self.assertEqual(scripts["bafu-brightway"], "bafu_brightway.cli:main")
+        self.assertFalse((build_release.REPOSITORY / "src" / "sentier_brightway").exists())
+        package = build_release.REPOSITORY / "src" / "bafu_brightway"
         self.assertTrue((package / "sources.toml").is_file())
         # no project of its own: neither the old folder nor a project file beside the code
         self.assertFalse((build_release.REPOSITORY / "brightway-installer").exists())
@@ -201,7 +283,7 @@ class Pins(unittest.TestCase):
     def test_this_repositorys_steps_run_in_its_one_environment(self):
         project = build_release.Project(Path("/venvs"))
         repository = str(build_release.REPOSITORY)
-        for command in (("bafu-fixes", "run"), ("sentier-brightway", "db")):
+        for command in (("bafu-fixes", "run"), ("bafu-brightway", "db")):
             # the patch tool and the installer: the same project, lock and extra
             self.assertEqual(
                 project.command(*command),
@@ -569,6 +651,20 @@ class BuildRecords(unittest.TestCase):
             len(build_release.FLOW_LINKS.read_text().splitlines()),
             len(crosswalk.read_text().splitlines()),
         )
+        # the file is under the Open Database License, not the repository's licence: the
+        # notice that says so is beside it, under the name the installer looks for
+        notice = build_release.FLOW_LINKS_NOTICE
+        self.assertEqual(notice.name, build_release.FLOW_LINKS.name + ".NOTICE.md")
+        text = notice.read_text()
+        self.assertIn("Open Database License 1.0", text)
+        self.assertIn("https://opendatacommons.org/licenses/odbl/1-0/", text)
+        # the release the file is built from, as the script that builds it pins it, and the
+        # release of the crosswalk it is built on
+        targets = (REPOSITORY / "scripts" / "build_brightway_flows_targets.py").read_text()
+        crosswalk = (REPOSITORY / "scripts" / "build_brightway_flows_data.py").read_text()
+        for script, release in ((targets, "1.1.0"), (crosswalk, "1.0.0")):
+            (doi,) = set(re.findall(r'ZENODO_DOI = "(10\.5281/zenodo\.\d+)"', script))
+            self.assertIn(f"release {release}\n(https://doi.org/{doi})", text)
 
     def test_the_comparison_refuses_two_builds_of_different_linkings(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -659,6 +755,33 @@ class ExportCommand(unittest.TestCase):
 
     def test_a_build_that_wrote_no_summary_is_not_exported(self):
         self.assertIsNone(self.command(summary=None))
+
+    def test_the_export_runs_with_the_locked_versions_of_its_requirements(self):
+        """The importer and the installer run at pinned commits with their locks. The export
+        step did not: it resolved its requirements anew on every run, a tagged one too."""
+        import re
+        import tomllib
+
+        command = self.command()
+        self.assertEqual(command[:5], ["uv", "run", "--locked", "--python", "3.12"])
+        script = build_release.EXPORT
+        lock = script.with_name(script.name + ".lock")
+        self.assertTrue(lock.is_file(), "uv lock --script scripts/export_release.py --python 3.12")
+        header = script.read_text().split("# ///")[1]
+        wanted = re.findall(r'#\s+"([^"]+)",', header)
+        self.assertGreaterEqual(len(wanted), 7)
+        locked = {
+            package["name"]: package for package in tomllib.loads(lock.read_text())["package"]
+        }
+        for requirement in wanted:
+            name = re.split(r"[ @=<>!~]", requirement, maxsplit=1)[0]
+            self.assertIn(name, locked, f"{name} is required and not in the lock")
+            exact = re.search(r"==([\w.]+)$", requirement)
+            if exact:
+                self.assertEqual(locked[name]["version"], exact.group(1), name)
+            commit = re.search(r"\.git@([0-9a-f]{40})$", requirement)
+            if commit:
+                self.assertIn(commit.group(1), locked[name]["source"]["git"], name)
 
 
 class Syntax(unittest.TestCase):

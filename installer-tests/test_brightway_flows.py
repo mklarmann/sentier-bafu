@@ -8,14 +8,15 @@ from pathlib import Path
 
 import pytest
 from conftest import B1, B2, B3, CLIMATE, E1, E2, IONISING, P1, P2
-
-import sentier_brightway as sb
-from sentier_brightway import brightway_flows as bf
-from sentier_brightway.cli import main
 from sentier_brightway.constants import BIOSPHERE_DB, DEFAULT_SOURCE, inventory_db, residual_db
 from sentier_brightway.flows import load_ef_flows, load_source_flows
 from sentier_brightway.inventory import load_inventory
 from sentier_brightway.methods import load_methods
+
+import bafu_brightway as sb
+from bafu_brightway import brightway_flows as bf
+from bafu_brightway.cli import main
+from bafu_brightway.countries import load_factors_of_countries
 
 OUTSIDE = "a" * 40  # a flow of Brightway Flows that EF 3.1 does not hold
 OTHER = "b" * 40
@@ -102,7 +103,7 @@ def linked(data_root: Path, content: list[dict], **options) -> bf.FlowLinks:
         load_ef_flows(data_root),
         load_methods(data_root),
         targets,
-        **options,
+        **{"countries": load_factors_of_countries(data_root)} | options,
     )
 
 
@@ -256,6 +257,59 @@ def test_a_flow_the_crosswalk_does_not_hold_stays_unlinked(data_root):
     assert sorted(links.report.not_in_crosswalk) == ["Heat, waste", "Uranium-238"]
 
 
+def test_an_entry_of_account_is_not_linked_and_the_report_names_it(data_root):
+    """BAFU keeps `Water, embodied in product, CH` in the compartment `economic issues`: an
+    entry of account, no exchange with the environment. The crosswalk holds it, and linked
+    it would take a water use factor."""
+    source = load_source_flows(data_root).copy()
+    source["categories"] = [
+        ("economic issues", "unspecified") if code == B1 else categories
+        for code, categories in zip(source["code"], source["categories"], strict=True)
+    ]
+    content = [row("Carbon dioxide, fossil", "economic issues", "unspecified", "kg", E1)]
+    content += rows()[1:]
+    targets = {tuple(r[k] for k in bf.KEY): r for r in content}
+    assert ("Carbon dioxide, fossil", "economic issues", "unspecified", "kg") in targets
+    links = bf.link(
+        load_inventory(data_root),
+        source,
+        load_ef_flows(data_root),
+        load_methods(data_root),
+        targets,
+    )
+    assert B1 not in links.bridge and B2 in links.bridge
+    assert links.report.accounting == ("Carbon dioxide, fossil",)
+    assert links.report.not_in_crosswalk == ()
+    assert (
+        "  1 not linked: entries of account in the source, no exchange with the environment "
+        "(Carbon dioxide, fossil)"
+    ) in links.report.lines()
+    # the same flow in a compartment of the environment is linked
+    assert B1 in linked(data_root, rows()).bridge
+    assert linked(data_root, rows()).report.accounting == ()
+
+
+def test_a_linked_flow_whose_country_nobody_states_is_named(data_root):
+    """The made-up climate method has a factor of DE for E1. A flow linked to E1 that the
+    mapping does not hold may name a country, and the mapping is the one place that says so."""
+    assert dict(load_factors_of_countries(data_root)[CLIMATE]) == {(E1, "DE"): 2.0}
+    not_held = linked(data_root, rows(), in_mapping=frozenset({B2}))
+    assert not_held.report.country_not_stated == ("Carbon dioxide, fossil",)
+    assert any(
+        line.startswith("  1 linked to a flow that has factors of single countries")
+        and line.endswith("(Carbon dioxide, fossil)")
+        for line in not_held.report.lines()
+    )
+    # held by the mapping: the mapping says whether it names a country
+    assert linked(data_root, rows(), in_mapping=frozenset({B1})).report.country_not_stated == ()
+    # the uranium flow is not held either, and its target has no factor of a country
+    assert linked(data_root, rows(), in_mapping=frozenset()).report.country_not_stated == (
+        "Carbon dioxide, fossil",
+    )
+    # no mapping to ask: nothing is said
+    assert linked(data_root, rows()).report.country_not_stated == ()
+
+
 def test_assemble_links_the_exchanges_and_converts_the_amounts(data_root, links_file):
     result = sb.assemble(data_root, flow_links=links_file)
     inventory, residual = inventory_db(DEFAULT_SOURCE), residual_db(DEFAULT_SOURCE)
@@ -300,6 +354,15 @@ def test_the_files_say_how_they_were_linked_and_keep_the_file(data_root, links_f
     kept = out / "mappings" / "brightway-flows" / links_file.name
     assert kept.read_bytes() == links_file.read_bytes()
     assert not (out / "mappings" / "bafu-2026-v1__ef-3.1").exists()
+    # no notice beside the file, none beside the copy
+    assert sorted(p.name for p in kept.parent.iterdir()) == [links_file.name]
+    # a notice beside the file (the terms the file is under) goes with the copy
+    notice = links_file.with_name(links_file.name + ".NOTICE.md")
+    notice.write_text("Open Database License 1.0\n")
+    again = data_root.parent / "linked-with-notice"
+    sb.import_files(again, data_root=data_root, flow_links=links_file, datapackages=False)
+    copied = again / "mappings" / "brightway-flows" / notice.name
+    assert copied.read_text() == "Open Database License 1.0\n"
     plain = data_root.parent / "plain"
     sb.import_files(plain, data_root=data_root, datapackages=False)
     mapped = json.loads((plain / "manifest.json").read_text())

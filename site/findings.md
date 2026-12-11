@@ -2,7 +2,7 @@
 
 A finding is an issue observed in BAFU's data: an amount that looks wrong, a supplier link that leads nowhere, a unit that does not fit. Each finding has a number, a record of what was observed, and a public place where it is discussed.
 
-Findings are feedback to BAFU, the Swiss Federal Office for the Environment (FOEN), which publishes the BAFU/UVEK life-cycle inventory database. A second person is asked to verify each finding before the finding is reported to BAFU. BAFU decides what it changes.
+Findings are feedback to BAFU, the Swiss Federal Office for the Environment (FOEN), which publishes the BAFU life-cycle inventory database. A second person is asked to verify each finding before the finding is reported to BAFU. BAFU decides what it changes.
 
 <!-- findings-list -->
 

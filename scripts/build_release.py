@@ -25,7 +25,7 @@ steps that can still run do, and the command ends with status 1.
 4. layer      with `--contribution`: the layer's changes are applied to the tables
 5. label      a patched copy gets its own source name on every dataset
 6. data       the pinned flow terms, methods and mapping are fetched and checked
-7. install    the Brightway installer of this repository (`src/sentier_brightway`) writes
+7. install    the Brightway installer (sentier-brightway, through `src/bafu_brightway`) writes
               the Brightway database and the EF 3.1 methods
 8. mark       the database's metadata says what it was built from ("Modified Data", patch ids)
 9. audit      `release_build/audit_brightway.py` reads the database back and scores it
@@ -88,6 +88,8 @@ BEFORE_AFTER = "before-after.json"
 # and, for a run that also built contributions, the builds and the pairs that were compared
 # (scripts/runrecord/review.py)
 REVIEW = "review.json"
+NOTICE_SUFFIX = ".NOTICE.md"  # as `notice_of` in the installer's files.py
+FLOW_LINKS_NOTICE = FLOW_LINKS.with_name(FLOW_LINKS.name + NOTICE_SUFFIX)
 # Where sentier-importers' registry expects BAFU's release, below its data root
 IMPORTER_INPUT = Path("sources") / "bafu-2026" / "BAFU-2026 v1_ecoSpold v1.zip"
 IMPORTER_SOURCES = ("bafu-processes", "bafu-exchanges")
@@ -276,7 +278,17 @@ def plan(args: argparse.Namespace) -> dict:
             f"patched copy with contribution {contribution['contribution']} "
             f"({contribution['name']}), {standing(contribution)}"
         )
+    located = not getattr(args, "skip_located", False)
+    everywhere = getattr(args, "located_in_every_method", False)
+    if everywhere and not located:
+        raise BuildError("--skip-located and --located-in-every-method exclude each other")
+    if not located:
+        default_label += ", the world's factors"
+    elif everywhere:
+        default_label += ", the countries' factors in every method"
     return {
+        "located": located,
+        "located_everywhere": everywhere,
         "label": args.label or default_label,
         "patched": patched,
         "contribution": contribution,
@@ -308,6 +320,15 @@ def plan(args: argparse.Namespace) -> dict:
         "logs": out / "logs",
         "record": out / "build.json",
     }
+
+
+def located_options(paths: dict) -> list[str]:
+    """The installer's options for the factors of countries: none for the default (a flow
+    that names a country takes its country's factor in water use), one for every method,
+    one for none."""
+    if not paths["located"]:
+        return ["--skip-located"]
+    return ["--located-in-every-method"] if paths["located_everywhere"] else []
 
 
 def latest_release(venvs: Path | None) -> Path:
@@ -357,6 +378,11 @@ def build(args: argparse.Namespace) -> int:
             raise BuildError(f"{FLOW_LINKS} is not there; the Brightway Flows linking needs it")
         kept = out / KEPT_FLOW_LINKS
         shutil.copyfile(FLOW_LINKS, kept)
+        # The file is under the Open Database License; its notice goes with every copy,
+        # and the installer passes it on with the copy it keeps in a files export.
+        if not FLOW_LINKS_NOTICE.is_file():
+            raise BuildError(f"{FLOW_LINKS_NOTICE} is not there; the copy of the links needs it")
+        shutil.copyfile(FLOW_LINKS_NOTICE, out / (KEPT_FLOW_LINKS + NOTICE_SUFFIX))
         flow_links = ["--flow-links", str(kept)]
     record = {
         "label": paths["label"],
@@ -380,7 +406,11 @@ def build(args: argparse.Namespace) -> int:
         "install": {
             "source": database,
             "flow_terms_of": PROVIDER_SOURCE if paths["patched"] else None,
-            "located": True,
+            # whether a flow that names a country took its country's factor, and in which
+            # methods: in water use, or in every method that has one. A record without
+            # `located_everywhere` was written when that was the default (`compare_builds`)
+            "located": paths["located"],
+            "located_everywhere": paths["located_everywhere"],
             "flow_links": {"file": FLOW_LINKS.name, "sha256": adapter.sha256_file(FLOW_LINKS)}
             if flow_links
             else None,
@@ -558,11 +588,12 @@ def build(args: argparse.Namespace) -> int:
         step(
             "install",
             project.command(
-                *("sentier-brightway", "db", "--project", paths["project"]),
+                *("bafu-brightway", "db", "--project", paths["project"]),
                 *("--source", database, "--data-root", str(paths["data_root"])),
                 *("--report", str(install_report)),
                 *flows_of,
                 *flow_links,
+                *located_options(paths),
             ),
             bw_env,
         )
@@ -618,11 +649,12 @@ def build(args: argparse.Namespace) -> int:
             step(
                 "published",
                 project.command(
-                    *("sentier-brightway", "backtest", "--out", str(paths["published"])),
+                    *("bafu-brightway", "backtest", "--out", str(paths["published"])),
                     *("--source", database, "--data-root", str(paths["data_root"])),
                     *("--xlsx", str(workbook.resolve())),
                     *flows_of,
                     *flow_links,
+                    *located_options(paths),
                 ),
                 project.env(),
             )
@@ -924,7 +956,10 @@ def export_command(folder: Path, destination: Path) -> list[str] | None:
     export = record.get("export")
     if not export or not export.get("summary"):
         return None
-    command = ["uv", "run", "--python", "3.12", str(EXPORT)]
+    # `--locked`: the script's own requirements and everything they pull in are the versions
+    # of `export_release.py.lock`, on every run, a tagged one too. A lock that no longer fits
+    # the script's requirements stops the step.
+    command = ["uv", "run", "--locked", "--python", "3.12", str(EXPORT)]
     command += ["--brightway-dir", export["brightway_dir"], "--project", export["project"]]
     for database in export["databases"]:
         command += ["--database", database]
@@ -941,15 +976,9 @@ def review_of(out: Path, provider: Path, patched: Path, contributions, summary: 
     without a contribution compared one pair, and its comparison says all there is."""
 
     def read(path):
-        # Two clauses, not one of two errors: the formatter writes such a clause without its
-        # parentheses, which Python 3.12 can't read, and this script runs on 3.12.
         try:
-            text = path.read_text(encoding="utf-8")
-        except OSError:
-            return None
-        try:
-            return json.loads(text)
-        except ValueError:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
             return None
 
     builds = [
@@ -1046,6 +1075,8 @@ def release(args: argparse.Namespace) -> int:
     options = [*shared, "--pinned-data", str((args.pinned_data or out / "pinned-data").resolve())]
     options += ["--labels", str(args.labels.resolve()), "--xsd-check", args.xsd_check]
     options += ["--linking", args.linking]
+    options += ["--skip-located"] if args.skip_located else []
+    options += ["--located-in-every-method"] if args.located_in_every_method else []
     options += ["--sample", str(args.sample.resolve())] if args.sample else []
     if args.published_results:
         options += ["--published-results", str(args.published_results.resolve())]
@@ -1269,7 +1300,22 @@ def arguments() -> argparse.ArgumentParser:
         "flows lose their factor under it, and nothing built with it is kept under a tag "
         "(docs/brightway-build.md)."
     )
+    located_help = (
+        "Give every elementary flow the factor without a location, also a flow that names a "
+        "country (`Water, CH`). Without this option such a flow takes its country's factor "
+        "in water use, and the factor without a location in every other method "
+        "(docs/brightway-build.md)."
+    )
+    everywhere_help = (
+        "Give a flow that names a country (`Water, CH`) its country's factor in every method "
+        "that has one, land use included, not only in water use. Measured on 15 November "
+        "2026, land use then moves away from BAFU's published results for five datasets "
+        "(docs/brightway-build.md)."
+    )
     b.add_argument("--linking", choices=LINKINGS, default=LINKINGS[0], help=linking_help)
+    located = b.add_mutually_exclusive_group()
+    located.add_argument("--skip-located", action="store_true", help=located_help)
+    located.add_argument("--located-in-every-method", action="store_true", help=everywhere_help)
     b.add_argument("--only", nargs="+", metavar="ID", help="Apply only these patches")
     b.add_argument("--skip", nargs="+", metavar="ID", help="Don't apply these patches")
     b.add_argument(
@@ -1366,6 +1412,9 @@ def arguments() -> argparse.ArgumentParser:
         "(repeatable); its database and exports say if nobody has",
     )
     r.add_argument("--linking", choices=LINKINGS, default=LINKINGS[0], help=linking_help)
+    located = r.add_mutually_exclusive_group()
+    located.add_argument("--skip-located", action="store_true", help=located_help)
+    located.add_argument("--located-in-every-method", action="store_true", help=everywhere_help)
     r.add_argument("--xsd-check", choices=("off", "end", "every-step"), default="every-step")
     r.add_argument("--sample", type=Path, help="Datasets the audit scores (see `build`)")
     r.add_argument("--labels", type=Path, default=LABELS, help="See `build`")
