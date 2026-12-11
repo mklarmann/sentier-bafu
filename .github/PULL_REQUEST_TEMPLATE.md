@@ -1,6 +1,6 @@
 ## Contribution and baseline
 
-Link the contribution record, the pins of the import of BAFU's release and public evidence.
+Link the contribution record, the pinned BAFU release it starts from and the public evidence.
 
 ## Application and testing
 
