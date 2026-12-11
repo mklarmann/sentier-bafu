@@ -5,7 +5,7 @@
   "class": "mapping",
   "status": "proposed",
   "baseline": {
-    "dataset": "BAFU/UVEK",
+    "dataset": "BAFU",
     "release": "BAFU-2026-v1",
     "import_repository": "",
     "import_revision": "",
@@ -55,7 +55,7 @@
     {
       "kind": "file-consistency-review; no inventory or LCIA computation",
       "baseline": {
-        "dataset": "BAFU/UVEK",
+        "dataset": "BAFU",
         "release": "BAFU-2026-v1",
         "import_repository": "",
         "import_revision": "",

@@ -1,6 +1,6 @@
 # sentier-bafu
 
-A community space for using and testing the BAFU/UVEK inventories and for
+A community space for using and testing the BAFU inventories and for
 reporting evidenced findings to BAFU, which decides what it changes.
 
 ## Language

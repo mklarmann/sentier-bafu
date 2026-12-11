@@ -1,7 +1,7 @@
 {
   "date": "2026-10-21",
   "baseline": {
-    "dataset": "BAFU/UVEK",
+    "dataset": "BAFU",
     "release": "BAFU-2026-v1",
     "import_repository": "https://github.com/sentier-dev/sentier-inventory",
     "import_revision": "c5aee155f0778f02e68a67fc766e23222a11686a",

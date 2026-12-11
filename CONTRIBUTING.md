@@ -170,7 +170,7 @@ A noun phrase that names the thing proposed, at most 90 characters. No verb of i
 | A community change to the files | a **community patch** ("patch 0001") |
 | A preparation that every reader of the files needs | an **import fix** |
 | What BAFU publishes to put something right | a **correction** ("corrected by BAFU") |
-| The whole | **the database** (first mention: the BAFU/UVEK life-cycle inventory database) |
+| The whole | **the database** (first mention: the BAFU life-cycle inventory database) |
 | One process in it | a **dataset** |
 | A release | **BAFU:2026 v1** |
 | Repeating a measurement | a **second measurement**; to **repeat the measurement** |

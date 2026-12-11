@@ -2,7 +2,7 @@
   {
     "name": "bafu-finding",
     "color": "d73a4a",
-    "description": "A measured observation about a BAFU/UVEK dataset or release (not a contribution layer)"
+    "description": "A measured observation about a BAFU dataset or release (not a contribution layer)"
   },
   {
     "name": "bug",

@@ -1,6 +1,6 @@
 # The patch tool
 
-`bafu-community-fixes` reads BAFU's release (UVEK LCI data, distributed as EcoSpold 1 XML), makes
+`bafu-community-fixes` reads BAFU's release (its life cycle inventories, distributed as EcoSpold 1 XML), makes
 it schema-compliant, applies the community patches, and writes EcoSpold 1 XML again, optionally
 with additional fields. Its package is `src/bafu_community_fixes/`; its commands are `bafu-fixes`
 and `bafu-fixes-tui`.
