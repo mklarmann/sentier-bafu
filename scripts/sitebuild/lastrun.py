@@ -718,17 +718,25 @@ def verified_build(site, record):
     return None
 
 
+def reviewed_steps(site, pair):
+    """The settings of the reviewed step measurement, when it reproduces exactly this comparison.
+
+    The checksum of the comparison decides, not the tag: a later build without a tag (the
+    scheduled one) that compares to the same numbers has the same steps."""
+    source = (getattr(site, "config", {}).get("verified_build") or {}).get("step_diagnostics")
+    if not source or not pair:
+        return None
+    content = json.dumps(pair, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    return source if hashlib.sha256(content).hexdigest() == source["comparison_sha256"] else None
+
+
 def add_reviewed_steps(site, record):
     """Attach a reviewed public measurement only to the precise comparison it reproduces."""
     from last_run import public_diagnostics_errors
 
-    review = verified_build(site, record) or {}
-    source = review.get("step_diagnostics")
     pair = record.get("before_after")
-    if not source or not pair:
-        return
-    content = json.dumps(pair, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    if hashlib.sha256(content).hexdigest() != source["comparison_sha256"]:
+    source = reviewed_steps(site, pair)
+    if not source:
         return
     data = json.loads((site.root / source["snapshot"]).read_bytes())
     errors = public_diagnostics_errors(data)

@@ -588,6 +588,19 @@ def body(data, back=None, said=plain, file=None, up="", details="", opening="", 
     return f'{crumb}<p class="eyebrow">Before and after</p><h1>{esc(data["title"])}</h1>{opening}{diagnostics}{measurements}'
 
 
+def measured_on(site, data):
+    """Where the reviewed steps were measured, when the build shown is not the tagged one."""
+    from .lastrun import for_tag, reviewed_steps
+
+    if not reviewed_steps(site, data) or not (record := getattr(site, "last_run", None)):
+        return ""
+    tag = site.config["verified_build"]["tag"]
+    if data != record.get("before_after") or for_tag(record) == tag:
+        return ""
+    return (f'<p class="note">The steps were measured on the build {esc(tag)}. '
+            "The comparison of this build is identical to that one.</p>")
+
+
 def page(site, data, name, back=None, current=None, review_section="", diagnostics=None, case_sets=None):
     """The whole page of one comparison, in the frame of a site the shared build writes: a
     text of the file links the findings it names, as everywhere on such a site."""
@@ -614,6 +627,7 @@ def page(site, data, name, back=None, current=None, review_section="", diagnosti
         head += '<link rel="stylesheet" href="assets/diagnostics.css"><script src="assets/diagnostics.js" defer></script>'
         scope = "Whole-build diagnostics by build step" if use_selector else "Diagnostics by build step"
         diagnostics_body = f'<section class="ba-diagnostics" aria-labelledby="diagnostics"><h2 id="diagnostics">{scope}</h2>'
+        diagnostics_body += measured_on(site, data)
         if use_selector:
             diagnostics_body += '<p><a href="#review-cases" data-pick-cases>Select review cases together</a></p>'
         options = {"score_summary": True} if config and config.get("score_summary") else {}

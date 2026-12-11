@@ -6,7 +6,6 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from sitebuild import comparison
@@ -61,5 +60,5 @@ class ComparisonScopeTests(unittest.TestCase):
         locations = builds[frozenset(cases["F3"])]
         self.assertEqual((locations["edits"], locations["datasets_edited"]), (25, 25))
         self.assertEqual(sets["outcomes"][locations["score_sha256"]]["changed_datasets"], 0)
-        with patch("sitebuild.lastrun.verified_build", return_value={"step_diagnostics": config}):
-            self.assertIsNone(comparison.measured_sets(SimpleNamespace(root=root), {}, {"different": "release"}, {"steps": []}))
+        site = SimpleNamespace(root=root, config={"verified_build": {"step_diagnostics": config}})
+        self.assertIsNone(comparison.measured_sets(site, {}, {"different": "release"}, {"steps": []}))

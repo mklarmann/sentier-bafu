@@ -9,15 +9,12 @@ from .text import esc, plural, thousands
 
 
 def measured_sets(site, record, data, diagnostics):
-    """A case-set snapshot can only accompany the exact reviewed build and step chain."""
-    from .lastrun import verified_build
+    """A case-set snapshot can only accompany the exact reviewed comparison and step chain."""
+    from .lastrun import reviewed_steps
 
-    config = (verified_build(site, record) or {}).get("step_diagnostics", {})
+    config = reviewed_steps(site, data) or {}
     source = config.get("case_sets")
     if not (source and data and diagnostics):
-        return None
-    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    if hashlib.sha256(canonical).hexdigest() != config["comparison_sha256"]:
         return None
     step_bytes = (site.root / config["snapshot"]).read_bytes()
     if json.loads(step_bytes) != diagnostics:
